@@ -265,6 +265,25 @@ def _folders(tmp_path: Path) -> tuple[Path, Path]:
     return conversations, evaluations
 
 
+async def test_two_conversations_are_generated_then_judged(tmp_path: Path):
+    conversations, evaluations = _folders(tmp_path)
+    generate = FakeGenerate(["Brian", "Ana"], str(conversations), evaluations)
+    judge = FakeJudge(conversations=[], folder=str(evaluations))
+
+    await run_stages([generate, judge])
+
+    # Generation wrote both conversations...
+    assert (conversations / "Brian.txt").exists()
+    assert (conversations / "Ana.txt").exists()
+    # ...judging evaluated each one...
+    assert (evaluations / "Brian.tsv").exists()
+    assert (evaluations / "Ana.tsv").exists()
+    # ...and wrote the results.
+    assert (evaluations / "results.csv").read_text() == (
+        "Ana,Best Practice\nBrian,Best Practice\n"
+    )
+
+
 async def test_a_pipeline_generates_then_judges_on_one_loop(tmp_path: Path):
     conversations, evaluations = _folders(tmp_path)
     generate = FakeGenerate(["Brian", "Ana", "Kai"], str(conversations), evaluations)
