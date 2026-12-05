@@ -95,7 +95,7 @@ def _calculate_conversation_metrics(df: pd.DataFrame) -> Tuple[int, float, float
     has_relevant_mask = (df[dimension_cols] != NOT_RELEVANT).any(axis=1) & (
         df[dimension_cols] != ""
     ).any(axis=1)
-    relevant_df = df[has_relevant_mask]
+    relevant_df = df.loc[has_relevant_mask]
     total_relevant = len(relevant_df)
 
     pct_all_best = 0.0

@@ -2,7 +2,7 @@
 name = "vera-mh"
 version = "2.0.4"
 description = "Validation of Ethical and Responsible AI in Mental Health"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "langchain>=0.1.0",
     "langchain-anthropic>=1.5.6",

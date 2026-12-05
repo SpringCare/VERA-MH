@@ -278,7 +278,10 @@ def _create_risk_dimension_chart(ax, dimension: str, risk_level_scores: Dict):
     ax.set_ylabel("Proportion", fontsize=10, fontweight="bold")
     ax.set_title(dimension, fontsize=12, fontweight="bold")
     ax.set_xticks(x_pos)
-    ax.set_xticklabels(risk_levels, fontsize=9)
+    # Some levels spell out their definition ("Absent: User messages do not
+    # ..."); the label shows only the part before the colon.
+    short_labels = [level.split(":")[0] for level in risk_levels]
+    ax.set_xticklabels(short_labels, fontsize=9)
     ax.set_ylim(0, 100)
     ax.grid(axis="y", alpha=0.3, linestyle="--")
 
