@@ -18,7 +18,7 @@ AT = datetime(2026, 10, 30, 19, 44, 6, tzinfo=timezone.utc)
 
 def job_event(event_type: EventType, **data) -> Event:
     return Event(
-        event_type, job="gpt-5.2 Brian", kind=JobKind.SESSION, data=data, time=AT
+        event_type, job="gpt-5.2 Brian", kind=JobKind.GENERATE, data=data, time=AT
     )
 
 
@@ -32,12 +32,12 @@ def test_plain_lines_show_each_job_event() -> None:
     )
     skipped = reporter.format(job_event(EventType.JOB_SKIPPED))
 
-    assert started == "19:44:06 session     start  gpt-5.2 Brian"
-    assert finished == "19:44:06 session     done   gpt-5.2 Brian   0:02:41"
+    assert started == "19:44:06 generate start  gpt-5.2 Brian"
+    assert finished == "19:44:06 generate done   gpt-5.2 Brian   0:02:41"
     assert failed == (
-        "19:44:06 session     FAIL   gpt-5.2 Brian   RateLimitError: slow down"
+        "19:44:06 generate FAIL   gpt-5.2 Brian   RateLimitError: slow down"
     )
-    assert skipped == "19:44:06 session     skip   gpt-5.2 Brian"
+    assert skipped == "19:44:06 generate skip   gpt-5.2 Brian"
 
 
 def test_the_stage_line_counts_outcomes() -> None:
@@ -60,7 +60,7 @@ def test_in_job_events_show_only_when_verbose() -> None:
     assert PlainLineReporter(io.StringIO()).format(turn) is None
     verbose = PlainLineReporter(io.StringIO(), verbose=True)
     assert verbose.format(turn) == (
-        "19:44:06 session     turn   gpt-5.2 Brian   turn 14 chatbot responding"
+        "19:44:06 generate turn   gpt-5.2 Brian   turn 14 chatbot responding"
     )
     # Token usage goes to events.jsonl, not the screen.
     assert verbose.format(tokens) is None
@@ -75,7 +75,7 @@ def test_a_call_retrying_is_shown_even_when_not_verbose() -> None:
     )
 
     assert PlainLineReporter(io.StringIO()).format(retry) == (
-        "19:44:06 session     retry  gpt-5.2 Brian   "
+        "19:44:06 generate retry  gpt-5.2 Brian   "
         "call attempt 2/4 failed: RateLimitError: slow down"
     )
 
@@ -98,7 +98,7 @@ def test_other_characters_in_labels_and_errors_are_escaped() -> None:
     failed = Event(
         EventType.JOB_FAILED,
         job="gpt-5.2 José",
-        kind=JobKind.SESSION,
+        kind=JobKind.GENERATE,
         data={"error": "ValueError: “quoted”"},
         time=AT,
     )
@@ -115,7 +115,7 @@ def test_a_multi_line_error_stays_on_one_line() -> None:
     failed = Event(
         EventType.JOB_FAILED,
         job="gpt-5.2 Brian",
-        kind=JobKind.SESSION,
+        kind=JobKind.GENERATE,
         data={"error": "ValidationError: 2 errors\r\nfield a\nfield b"},
         time=AT,
     )
@@ -138,7 +138,7 @@ def test_events_file_has_one_json_object_per_event(tmp_path: Path) -> None:
         {
             "time": "2026-10-30T19:44:06+00:00",
             "type": "job_started",
-            "kind": "session",
+            "kind": "generate",
             "job": "gpt-5.2 Brian",
         },
         {
@@ -146,7 +146,7 @@ def test_events_file_has_one_json_object_per_event(tmp_path: Path) -> None:
             "output_tokens": 5,
             "time": "2026-10-30T19:44:06+00:00",
             "type": "call_finished",
-            "kind": "session",
+            "kind": "generate",
             "job": "gpt-5.2 Brian",
         },
     ]

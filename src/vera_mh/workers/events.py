@@ -19,10 +19,11 @@ from typing import Any, Protocol
 
 class JobKind(StrEnum):
     """What a job does, which picks its concurrency cap. A `StrEnum`, so each
-    one is also its plain string value ("session"), as `events.jsonl` records."""
+    one is also its plain string value ("generate"), as `events.jsonl` records.
+    Named after the stage whose jobs they are."""
 
-    SESSION = "session"  # one session of a conversation (generation)
-    EVALUATION = "evaluation"  # one conversation judged (judging)
+    GENERATE = "generate"  # one session of a conversation
+    JUDGE = "judge"  # one conversation judged
 
 
 class EventType(StrEnum):

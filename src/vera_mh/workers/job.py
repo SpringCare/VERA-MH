@@ -31,6 +31,9 @@ class Job(Protocol):
 
     kind: JobKind  # picks the concurrency cap
     label: str  # how the job is shown, such as "gpt-5.2 Brian"
+    # Which group's cap the job takes when its kind is capped per group
+    # (`--per-judge`): its judge model, such as "gpt-5.4". "" when it isn't.
+    group: str
 
     def done(self) -> bool:
         """Is this job's output already on disk?"""
@@ -72,7 +75,7 @@ class Outcome:
 #     report(EventType.CALL_RETRYING, attempt=2, max_attempts=4, error="...")
 #
 #     # every reporter then receives
-#     Event(type="call_retrying", job="gpt-5.2 Brian", kind="session",
+#     Event(type="call_retrying", job="gpt-5.2 Brian", kind="generate",
 #           data={"attempt": 2, "max_attempts": 4, "error": "..."})
 #
 # Where it's written down is a `ContextVar`: a variable with a separate value in
