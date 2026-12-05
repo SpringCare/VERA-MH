@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **User-side language**—`vera generate --user-language <language>` (config: `generation.user_language`, now required in config files) has the user-side LLM write in that language. Non-English adds one line to the persona prompt; English, the default, leaves the prompt unchanged.
 - **Python 3.15**—VERA-MH now requires Python 3.15 (`.python-version`, `requires-python`, and the Docker base image `python:3.15-slim`). Run `uv sync` to switch an existing environment. Dependencies whose pinned versions had no prebuilt 3.15 wheels, and failed to build in the Docker image, move to releases that have them: `contourpy`, `jiter`, `kiwisolver`, `matplotlib`, `ormsgpack`, `pandas`, `pydantic` and `pydantic-core`, `pyyaml`, `regex`, `uuid-utils`, and `zstandard`.
 - **Docker image runs as a regular user**—The container now runs as a `vera` user instead of root, and `/app` belongs to that user, so runs can still write their output there. If you mount a host directory, that user needs write access to it.
+- **Docker image builds on Apple Silicon again**—Since the move to Python 3.15, `docker build` failed on ARM machines: the dev tool `import-linter` depends on `grimp` 3.17, which has no prebuilt 3.15 package for ARM Linux. The image now leaves dev dependencies out (`uv sync --no-dev`); it only runs `vera`, and tests and linters run in CI. The image is also smaller.
 
 ### Targets, rubric, and scoring
 
