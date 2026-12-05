@@ -9,6 +9,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from vera_mh.run import run_stages
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job, Outcome
@@ -159,6 +161,14 @@ async def test_stages_sharing_a_folder_write_each_event_to_it_once(tmp_path: Pat
     assert types.count("stage_finished") == 1
 
 
+async def test_two_stages_of_the_same_kind_are_refused(tmp_path: Path):
+    judge_a = FakeStage(JobKind.JUDGE, str(tmp_path), [])
+    judge_b = FakeStage(JobKind.JUDGE, str(tmp_path), [])
+
+    with pytest.raises(ValueError, match="same job kind: judge\\+judge"):
+        await run_stages([judge_a, judge_b])
+
+
 # What we want: generation and judging, faked, as `vera run` will run them.
 # Each session writes a conversation and hands it to judging, which writes one
 # evaluation per conversation; judging then writes results.csv from them.
@@ -172,6 +182,7 @@ class FakeSession:
     conversations: Path
     evaluations: Path
     kind: JobKind = JobKind.GENERATE
+    group: str = ""
 
     @property
     def conversation(self) -> Path:
@@ -195,6 +206,7 @@ class FakeEvaluation:
     conversation: Path
     evaluations: Path
     kind: JobKind = JobKind.JUDGE
+    group: str = ""
     label: str = field(init=False)  # the persona, from the conversation's name
 
     def __post_init__(self) -> None:

@@ -57,6 +57,12 @@ async def run_stages(stages: Sequence[Stage]) -> list[Outcome]:
 
     Returns every job's outcome, from all stages.
     """
+    # One stage per kind: a kind has one cap, so two stages of the same kind
+    # would fight over it, and the last one would win.
+    kinds = [stage.kind for stage in stages]
+    if len(set(kinds)) < len(kinds):
+        raise ValueError(f"Two stages have the same job kind: {'+'.join(kinds)}")
+
     reporters: list[Reporter] = [PlainLineReporter(verbose=is_debug())]
     # One `events.jsonl` per folder: two stages writing to the same folder
     # would otherwise write every event to it twice.

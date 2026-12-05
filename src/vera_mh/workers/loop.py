@@ -55,8 +55,8 @@ class JobLoop:
                 no limit. Every kind a job can have needs an entry.
             cap_per_group: Kinds whose cap applies to each group of jobs on its
                 own instead of to all of them, such as `{JobKind.JUDGE}`
-                for `--per-judge`. A job of such a kind names its group with a
-                `group` attribute (a judge's model).
+                for `--per-judge`. A job names its group in `group` (a
+                judge's model).
             reporters: Where events go, such as a `PlainLineReporter` for the
                 terminal and an `EventsFileReporter` for `events.jsonl`. Every
                 event goes to each of them.
@@ -151,7 +151,7 @@ class JobLoop:
         everything in, for a kind with no cap."""
         key: Any = job.kind
         if job.kind in self.cap_per_group:
-            key = (job.kind, getattr(job, "group"))
+            key = (job.kind, job.group)
         if key not in self.limits:
             cap = self.max_concurrent[job.kind]
             self.limits[key] = (

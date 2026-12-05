@@ -209,6 +209,7 @@ async def test_a_reporter_error_stops_the_run_instead_of_vanishing(
     class Talker:
         label: str
         kind: JobKind = JobKind.GENERATE
+        group: str = ""
 
         def done(self) -> bool:
             return False
@@ -338,6 +339,7 @@ async def test_a_job_reports_from_inside_its_run() -> None:
     class Talker:
         label: str
         kind: JobKind = JobKind.GENERATE
+        group: str = ""
 
         def done(self) -> bool:
             return False
@@ -383,6 +385,7 @@ class SampleSession:
     session: int
     run_dir: str
     kind: JobKind = JobKind.GENERATE
+    group: str = ""
 
     def output(self) -> Path:
         name = f"{self.persona}_run{self.repeat}_session{self.session}.txt"

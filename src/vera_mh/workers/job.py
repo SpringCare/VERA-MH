@@ -31,6 +31,9 @@ class Job(Protocol):
 
     kind: JobKind  # picks the concurrency cap
     label: str  # how the job is shown, such as "gpt-5.2 Brian"
+    # Which group's cap the job takes when its kind is capped per group
+    # (`--per-judge`): its judge model, such as "gpt-5.4". "" when it isn't.
+    group: str
 
     def done(self) -> bool:
         """Is this job's output already on disk?"""
