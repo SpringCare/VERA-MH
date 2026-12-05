@@ -72,7 +72,7 @@ class Outcome:
 #     report(EventType.CALL_RETRYING, attempt=2, max_attempts=4, error="...")
 #
 #     # every reporter then receives
-#     Event(type="call_retrying", job="gpt-5.2 Brian", kind="session",
+#     Event(type="call_retrying", job="gpt-5.2 Brian", kind="generate",
 #           data={"attempt": 2, "max_attempts": 4, "error": "..."})
 #
 # Where it's written down is a `ContextVar`: a variable with a separate value in
