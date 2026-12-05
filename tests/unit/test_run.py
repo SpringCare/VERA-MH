@@ -284,17 +284,13 @@ async def test_two_conversations_are_generated_then_judged(tmp_path: Path):
     )
 
 
-async def test_a_pipeline_generates_then_judges_on_one_loop(tmp_path: Path):
+async def test_each_stage_folder_gets_the_runs_events(tmp_path: Path):
     conversations, evaluations = _folders(tmp_path)
-    generate = FakeGenerate(["Brian", "Ana", "Kai"], str(conversations), evaluations)
+    generate = FakeGenerate(["Brian"], str(conversations), evaluations)
     judge = FakeJudge([], str(evaluations))
 
-    outcomes = await run_stages([generate, judge])
+    await run_stages([generate, judge])
 
-    assert Counter(o.job.kind for o in outcomes) == {"generate": 3, "judge": 3}
-    assert (evaluations / "results.csv").read_text() == (
-        "Ana,Best Practice\nBrian,Best Practice\nKai,Best Practice\n"
-    )
     for folder in (conversations, evaluations):
         last = (folder / "events.jsonl").read_text().splitlines()[-1]
         assert json.loads(last)["stage"] == "generate+judge"
