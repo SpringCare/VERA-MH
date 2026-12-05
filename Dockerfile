@@ -10,13 +10,14 @@ RUN pip install --no-cache-dir uv
 RUN useradd --create-home vera && chown vera /app
 USER vera
 
-# Dependencies first, so this layer is cached until uv.lock changes
+# Dependencies first, so this layer is cached until uv.lock changes.
+# --no-dev: the image only runs `vera`; tests and linters run in CI, not here.
 COPY --chown=vera pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 # Then the project itself, which installs the `vera` command
 COPY --chown=vera . .
-RUN uv sync --frozen
+RUN uv sync --frozen --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
 CMD ["vera", "--help"]
