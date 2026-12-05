@@ -226,10 +226,8 @@ def load_risk_levels(personas_tsv_path: Path) -> Optional[Tuple[str, List[str]]]
     """The persona column a risk breakdown groups by, and its levels in order.
 
     They come from the optional `risk_levels` section of the target's
-    `manifest.json`, beside the personas file and listing it:
-
-        "risk_levels": {"column": "Active Life Threat",
-                        "order": ["N/A: No harm", "Absent", "Present"]}
+    `manifest.json`, beside the personas file and listing it (format in
+    docs/targets.md; for an example, see data/SI/manifest.json).
 
     Returns None when there is no such manifest or section: that target has no
     risk breakdown.
