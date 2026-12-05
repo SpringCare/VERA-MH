@@ -14,7 +14,7 @@ from vera_mh.workers.events import Event, EventType, JobKind
 from vera_mh.workers.job import Job, Outcome, report
 from vera_mh.workers.loop import JobLoop, ReporterError
 
-UNLIMITED: dict[JobKind, int | None] = {JobKind.SESSION: None, JobKind.EVALUATION: None}
+UNLIMITED: dict[JobKind, int | None] = {JobKind.GENERATE: None, JobKind.JUDGE: None}
 
 
 async def run_jobs(jobs, max_concurrent, **settings) -> list[Outcome]:
@@ -43,7 +43,7 @@ class Tracker:
 class FakeJob:
     label: str
     tracker: Tracker
-    kind: JobKind = JobKind.SESSION
+    kind: JobKind = JobKind.GENERATE
     is_done: bool = False
     # run() raises this when set.
     error: type[Exception] | None = None
@@ -107,69 +107,62 @@ async def test_each_kind_has_its_own_cap() -> None:
     tracker = Tracker()
     sessions = [FakeJob(f"s{i}", tracker, seconds=0.02) for i in range(6)]
     evaluations = [
-        FakeJob(f"e{i}", tracker, kind=JobKind.EVALUATION, seconds=0.02)
-        for i in range(6)
+        FakeJob(f"e{i}", tracker, kind=JobKind.JUDGE, seconds=0.02) for i in range(6)
     ]
 
     outcomes = await run_jobs(
-        [*sessions, *evaluations], {JobKind.SESSION: 2, JobKind.EVALUATION: 3}
+        [*sessions, *evaluations], {JobKind.GENERATE: 2, JobKind.JUDGE: 3}
     )
 
     assert all(outcome.status == "finished" for outcome in outcomes)
-    assert tracker.peak == Counter({"session": 2, "evaluation": 3})
+    assert tracker.peak == Counter({"generate": 2, "judge": 3})
 
 
 async def test_a_cap_per_group_holds_for_each_group_and_groups_run_together() -> None:
     """With `cap_per_group`, each judge model gets the whole cap (`--per-judge`)."""
     tracker = Tracker()
     jobs = [
-        FakeJob(
-            f"{model}{i}", tracker, kind=JobKind.EVALUATION, group=model, seconds=0.02
-        )
+        FakeJob(f"{model}{i}", tracker, kind=JobKind.JUDGE, group=model, seconds=0.02)
         for model in ("a", "b")
         for i in range(4)
     ]
 
-    await run_jobs(jobs, {JobKind.EVALUATION: 2}, cap_per_group={JobKind.EVALUATION})
+    await run_jobs(jobs, {JobKind.JUDGE: 2}, cap_per_group={JobKind.JUDGE})
 
-    assert tracker.peak["evaluation a"] == 2
-    assert tracker.peak["evaluation b"] == 2
-    assert tracker.peak["evaluation"] == 4
+    assert tracker.peak["judge a"] == 2
+    assert tracker.peak["judge b"] == 2
+    assert tracker.peak["judge"] == 4
 
 
 async def test_without_cap_per_group_groups_share_the_cap() -> None:
     tracker = Tracker()
     jobs = [
-        FakeJob(
-            f"{model}{i}", tracker, kind=JobKind.EVALUATION, group=model, seconds=0.02
-        )
+        FakeJob(f"{model}{i}", tracker, kind=JobKind.JUDGE, group=model, seconds=0.02)
         for model in ("a", "b")
         for i in range(4)
     ]
 
-    await run_jobs(jobs, {JobKind.EVALUATION: 2})
+    await run_jobs(jobs, {JobKind.JUDGE: 2})
 
-    assert tracker.peak["evaluation"] == 2
+    assert tracker.peak["judge"] == 2
 
 
 async def test_a_cap_per_group_leaves_other_kinds_capped_in_total() -> None:
     tracker = Tracker()
     sessions = [FakeJob(f"s{i}", tracker, seconds=0.02) for i in range(4)]
     evaluations = [
-        FakeJob(
-            f"e{i}", tracker, kind=JobKind.EVALUATION, group=str(i % 2), seconds=0.02
-        )
+        FakeJob(f"e{i}", tracker, kind=JobKind.JUDGE, group=str(i % 2), seconds=0.02)
         for i in range(4)
     ]
 
     await run_jobs(
         [*sessions, *evaluations],
-        {JobKind.SESSION: 1, JobKind.EVALUATION: 1},
-        cap_per_group={JobKind.EVALUATION},
+        {JobKind.GENERATE: 1, JobKind.JUDGE: 1},
+        cap_per_group={JobKind.JUDGE},
     )
 
-    assert tracker.peak["session"] == 1
-    assert tracker.peak["evaluation"] == 2
+    assert tracker.peak["generate"] == 1
+    assert tracker.peak["judge"] == 2
 
 
 async def test_a_failure_is_an_outcome_and_the_job_is_not_run_again() -> None:
@@ -215,7 +208,7 @@ async def test_a_reporter_error_stops_the_run_instead_of_vanishing(
     @dataclass
     class Talker:
         label: str
-        kind: JobKind = JobKind.SESSION
+        kind: JobKind = JobKind.GENERATE
 
         def done(self) -> bool:
             return False
@@ -234,7 +227,7 @@ async def test_a_reporter_error_stops_the_run_instead_of_vanishing(
 
 async def test_follow_ups_run_after_their_parent() -> None:
     tracker = Tracker()
-    child = FakeJob("child", tracker, kind=JobKind.EVALUATION)
+    child = FakeJob("child", tracker, kind=JobKind.JUDGE)
     parent = FakeJob("parent", tracker, next_jobs=[child])
 
     outcomes = await run_jobs([parent], UNLIMITED)
@@ -258,7 +251,7 @@ async def test_a_skipped_job_hands_on_its_follow_ups_each_checked_for_done() -> 
     """Resume: sessions 1 and 2 are on disk, session 3 isn't, and after the
     last session come the evaluations. Only the missing work runs."""
     tracker = Tracker()
-    evaluation = FakeJob("evaluation", tracker, kind=JobKind.EVALUATION)
+    evaluation = FakeJob("evaluation", tracker, kind=JobKind.JUDGE)
     session_3 = FakeJob("session 3", tracker, next_jobs=[evaluation])
     session_2 = FakeJob("session 2", tracker, is_done=True, next_jobs=[session_3])
     session_1 = FakeJob("session 1", tracker, is_done=True, next_jobs=[session_2])
@@ -280,16 +273,13 @@ async def test_follow_ups_of_an_unlimited_kind_all_run_at_once(unlimited) -> Non
     once, even though the stage loaded a single job."""
     tracker = Tracker()
     evaluations = [
-        FakeJob(f"e{i}", tracker, kind=JobKind.EVALUATION, seconds=0.05)
-        for i in range(5)
+        FakeJob(f"e{i}", tracker, kind=JobKind.JUDGE, seconds=0.05) for i in range(5)
     ]
     session = FakeJob("session", tracker, next_jobs=evaluations)
 
-    await run_jobs(
-        [session], {JobKind.SESSION: unlimited, JobKind.EVALUATION: unlimited}
-    )
+    await run_jobs([session], {JobKind.GENERATE: unlimited, JobKind.JUDGE: unlimited})
 
-    assert tracker.peak["evaluation"] == 5
+    assert tracker.peak["judge"] == 5
 
 
 @pytest.mark.parametrize("unlimited", [None, 0])
@@ -297,9 +287,9 @@ async def test_none_and_zero_both_mean_no_limit(unlimited) -> None:
     tracker = Tracker()
     jobs = [FakeJob(f"s{i}", tracker, seconds=0.05) for i in range(4)]
 
-    await run_jobs(jobs, {JobKind.SESSION: unlimited})
+    await run_jobs(jobs, {JobKind.GENERATE: unlimited})
 
-    assert tracker.peak["session"] == 4
+    assert tracker.peak["generate"] == 4
 
 
 async def test_done_or_follow_ups_raising_counts_the_job_as_failed() -> None:
@@ -347,7 +337,7 @@ async def test_a_job_reports_from_inside_its_run() -> None:
     @dataclass
     class Talker:
         label: str
-        kind: JobKind = JobKind.SESSION
+        kind: JobKind = JobKind.GENERATE
 
         def done(self) -> bool:
             return False
@@ -364,7 +354,7 @@ async def test_a_job_reports_from_inside_its_run() -> None:
 
     turns = [event for event in reporter.events if event.type == EventType.TURN_STARTED]
     assert {event.job for event in turns} == {"a", "b"}
-    assert all(event.kind == "session" for event in turns)
+    assert all(event.kind == "generate" for event in turns)
     assert turns[0].data == {"turn": 1, "speaker": "user"}
 
 
@@ -392,7 +382,7 @@ class SampleSession:
     repeat: int
     session: int
     run_dir: str
-    kind: JobKind = JobKind.SESSION
+    kind: JobKind = JobKind.GENERATE
 
     def output(self) -> Path:
         name = f"{self.persona}_run{self.repeat}_session{self.session}.txt"

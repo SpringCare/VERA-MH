@@ -36,8 +36,8 @@ class EventsFileReporter(Reporter):
 class PlainLineReporter(Reporter):
     """Prints one line per event, flushed at once:
 
-    19:44:06 session     done   gpt-5.2 Brian   0:02:41
-    19:45:10 session     FAIL   claude-opus-4-5 Abigail   RateLimitError: ...
+    19:44:06 generate done   gpt-5.2 Brian   0:02:41
+    19:45:10 generate FAIL   claude-opus-4-5 Abigail   RateLimitError: ...
     """
 
     def __init__(self, stream: TextIO | None = None, verbose: bool = False):
@@ -69,7 +69,7 @@ class PlainLineReporter(Reporter):
         if word is None or (event.type in VERBOSE_ONLY and not self.verbose):
             return None
         detail = _detail(event)
-        line = f"{clock} {event.kind or '':<11} {word:<6} {event.job or ''}"
+        line = f"{clock} {event.kind or '':<8} {word:<6} {event.job or ''}"
         return f"{line}   {detail}" if detail else line
 
 

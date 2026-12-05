@@ -30,16 +30,14 @@ class Stage(Protocol):
     Judging, for example, with `-j gpt-5.4:2 --max-concurrent 10 --per-judge`
     over 100 conversations:
 
-        name            "judge"
-        kind            JobKind.EVALUATION
+        kind            JobKind.JUDGE
         max_concurrent  10, applied to each judge model (cap_per_group=True)
         folder          ".../evaluations/j_gpt-5.4x2_..."
         jobs()          200 LLMJudge jobs: 100 conversations x 2 instances
         finish()        writes results.csv and answers.tsv from the TSVs
     """
 
-    name: str  # names the run's final event: "judge", "generate"
-    kind: JobKind  # whose cap it sets: JobKind.EVALUATION, JobKind.SESSION
+    kind: JobKind  # its jobs' kind, whose cap it sets; also names the stage
     max_concurrent: int | None  # that cap, such as 10; None or 0 is no limit
     cap_per_group: bool  # True: the cap applies to each judge model on its own
     folder: str  # where the stage writes, and its `events.jsonl`
@@ -67,7 +65,7 @@ async def run_stages(stages: Sequence[Stage]) -> list[Outcome]:
         {stage.kind: stage.max_concurrent for stage in stages},
         cap_per_group={stage.kind for stage in stages if stage.cap_per_group},
         reporters=reporters,
-        stage="+".join(stage.name for stage in stages),
+        stage="+".join(stage.kind for stage in stages),
     )
     for stage in stages:
         for job in stage.jobs():

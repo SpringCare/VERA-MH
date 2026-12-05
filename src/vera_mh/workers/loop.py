@@ -3,7 +3,7 @@
 A job is plain data (paths, model names, indices) plus three methods; see
 `workers/job.py`.
 A stage creates a `JobLoop`, adds its jobs with `submit`, and awaits `run`.
-Each job kind (`session`, `evaluation`) has its own concurrency cap. `run`
+Each job kind (`generate`, `judge`) has its own concurrency cap. `run`
 also starts each finished job's follow-ups (the next session of a
 conversation, or a finished conversation's evaluations) as soon as it finishes.
 
@@ -51,10 +51,10 @@ class JobLoop:
         """
         Args:
             max_concurrent: How many jobs of each kind may run at once, such as
-                `{JobKind.SESSION: 10, JobKind.EVALUATION: 20}`. None or 0 means
+                `{JobKind.GENERATE: 10, JobKind.JUDGE: 20}`. None or 0 means
                 no limit. Every kind a job can have needs an entry.
             cap_per_group: Kinds whose cap applies to each group of jobs on its
-                own instead of to all of them, such as `{JobKind.EVALUATION}`
+                own instead of to all of them, such as `{JobKind.JUDGE}`
                 for `--per-judge`. A job of such a kind names its group with a
                 `group` attribute (a judge's model).
             reporters: Where events go, such as a `PlainLineReporter` for the

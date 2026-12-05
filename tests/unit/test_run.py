@@ -43,7 +43,6 @@ class Job_:
 
 @dataclass
 class FakeStage:
-    name: str
     kind: JobKind
     folder: str
     first_jobs: list[Job]
@@ -68,43 +67,40 @@ def _jobs(kind: JobKind, count: int, running, peak, groups=("",)) -> list[Job]:
 async def test_every_stage_runs_on_one_loop_under_its_own_cap(tmp_path: Path):
     running, peak = Counter(), Counter()
     generate = FakeStage(
-        "generate",
-        JobKind.SESSION,
+        JobKind.GENERATE,
         str(tmp_path),
-        _jobs(JobKind.SESSION, 4, running, peak),
+        _jobs(JobKind.GENERATE, 4, running, peak),
         max_concurrent=1,
     )
     judge = FakeStage(
-        "judge",
-        JobKind.EVALUATION,
+        JobKind.JUDGE,
         str(tmp_path),
-        _jobs(JobKind.EVALUATION, 4, running, peak),
+        _jobs(JobKind.JUDGE, 4, running, peak),
         max_concurrent=2,
     )
 
     outcomes = await run_stages([generate, judge])
 
     assert len(outcomes) == 8
-    assert peak["session"] == 1
-    assert peak["evaluation"] == 2
+    assert peak["generate"] == 1
+    assert peak["judge"] == 2
 
 
 async def test_a_stage_can_cap_each_group_on_its_own(tmp_path: Path):
     running, peak = Counter(), Counter()
     judge = FakeStage(
-        "judge",
-        JobKind.EVALUATION,
+        JobKind.JUDGE,
         str(tmp_path),
-        _jobs(JobKind.EVALUATION, 6, running, peak, groups=("a", "b")),
+        _jobs(JobKind.JUDGE, 6, running, peak, groups=("a", "b")),
         max_concurrent=1,
         cap_per_group=True,
     )
 
     await run_stages([judge])
 
-    assert peak["evaluation a"] == 1
-    assert peak["evaluation b"] == 1
-    assert peak["evaluation"] == 2
+    assert peak["judge a"] == 1
+    assert peak["judge b"] == 1
+    assert peak["judge"] == 2
 
 
 async def test_each_stage_finishes_once_after_every_job_including_follow_ups(
@@ -113,14 +109,14 @@ async def test_each_stage_finishes_once_after_every_job_including_follow_ups(
     """A stage with no first jobs of its own still caps and finishes the jobs
     another stage hands on, as judging will for generation's conversations."""
     running, peak = Counter(), Counter()
-    evaluations = _jobs(JobKind.EVALUATION, 3, running, peak)
-    session = Job_("session", JobKind.SESSION, running, peak, next_jobs=evaluations)
-    generate = FakeStage("generate", JobKind.SESSION, str(tmp_path), [session])
-    judge = FakeStage("judge", JobKind.EVALUATION, str(tmp_path), [], max_concurrent=1)
+    evaluations = _jobs(JobKind.JUDGE, 3, running, peak)
+    session = Job_("session", JobKind.GENERATE, running, peak, next_jobs=evaluations)
+    generate = FakeStage(JobKind.GENERATE, str(tmp_path), [session])
+    judge = FakeStage(JobKind.JUDGE, str(tmp_path), [], max_concurrent=1)
 
     await run_stages([generate, judge])
 
-    assert peak["evaluation"] == 1
+    assert peak["judge"] == 1
     for stage in (generate, judge):
         (outcomes,) = stage.finished_with
         assert len(outcomes) == 4
@@ -129,10 +125,9 @@ async def test_each_stage_finishes_once_after_every_job_including_follow_ups(
 async def test_events_go_to_the_terminal_and_each_stage_folder(tmp_path: Path, capsys):
     running, peak = Counter(), Counter()
     judge = FakeStage(
-        "judge",
-        JobKind.EVALUATION,
+        JobKind.JUDGE,
         str(tmp_path),
-        _jobs(JobKind.EVALUATION, 2, running, peak),
+        _jobs(JobKind.JUDGE, 2, running, peak),
     )
 
     await run_stages([judge])
@@ -145,3 +140,158 @@ async def test_events_go_to_the_terminal_and_each_stage_folder(tmp_path: Path, c
     assert events[-1]["type"] == "stage_finished"
     assert events[-1]["stage"] == "judge"
     assert "judge finished: 2 done, 0 failed, 0 skipped" in capsys.readouterr().out
+
+
+# What we want: generation and judging, faked, as `vera run` will run them.
+# Each session writes a conversation and hands it to judging, which writes one
+# evaluation per conversation; judging then writes results.csv from them.
+
+
+@dataclass
+class FakeSession:
+    """Generation's job: write one conversation, then hand it to judging."""
+
+    label: str  # the persona, such as "Brian"
+    conversations: Path
+    evaluations: Path
+    kind: JobKind = JobKind.GENERATE
+
+    @property
+    def conversation(self) -> Path:
+        return self.conversations / f"{self.label}.txt"
+
+    def done(self) -> bool:
+        return self.conversation.exists()
+
+    async def run(self) -> None:
+        await asyncio.sleep(0.01)
+        self.conversation.write_text(f"user: hi, I'm {self.label}\n")
+
+    def follow_ups(self) -> list[Job]:
+        return [FakeEvaluation(self.conversation, self.evaluations)]
+
+
+@dataclass
+class FakeEvaluation:
+    """Judging's job: judge one conversation, writing its evaluation."""
+
+    conversation: Path
+    evaluations: Path
+    kind: JobKind = JobKind.JUDGE
+    label: str = field(init=False)  # the persona, from the conversation's name
+
+    def __post_init__(self) -> None:
+        self.label = self.conversation.stem
+
+    @property
+    def evaluation(self) -> Path:
+        return self.evaluations / f"{self.conversation.stem}.tsv"
+
+    def done(self) -> bool:
+        return self.evaluation.exists()
+
+    async def run(self) -> None:
+        await asyncio.sleep(0.01)
+        self.conversation.read_text()  # the conversation must exist by now
+        self.evaluation.write_text(f"{self.conversation.stem}\tBest Practice\n")
+
+    def follow_ups(self) -> list[Job]:
+        return []
+
+
+@dataclass
+class FakeGenerate:
+    """Generation: one session per persona."""
+
+    personas: list[str]
+    folder: str  # the conversations
+    evaluations: Path  # where each conversation's evaluation goes
+    kind: JobKind = JobKind.GENERATE
+    max_concurrent: int | None = 2
+    cap_per_group: bool = False
+
+    def jobs(self) -> list[Job]:
+        return [
+            FakeSession(persona, Path(self.folder), self.evaluations)
+            for persona in self.personas
+        ]
+
+    def finish(self, outcomes: list[Outcome]) -> None:
+        pass
+
+
+@dataclass
+class FakeJudge:
+    """Judging: one evaluation per conversation it's given, then results.csv.
+    In a pipeline it's given none: generation's sessions hand them on."""
+
+    conversations: list[Path]
+    folder: str  # the evaluations, and results.csv
+    kind: JobKind = JobKind.JUDGE
+    max_concurrent: int | None = 2
+    cap_per_group: bool = False
+
+    def jobs(self) -> list[Job]:
+        return [FakeEvaluation(c, Path(self.folder)) for c in self.conversations]
+
+    def finish(self, outcomes: list[Outcome]) -> None:
+        tsvs = sorted(Path(self.folder).glob("*.tsv"))
+        rows = [tsv.read_text().replace("\t", ",") for tsv in tsvs]
+        (Path(self.folder) / "results.csv").write_text("".join(rows))
+
+
+def _folders(tmp_path: Path) -> tuple[Path, Path]:
+    conversations = tmp_path / "conversations"
+    evaluations = tmp_path / "evaluations"
+    conversations.mkdir()
+    evaluations.mkdir()
+    return conversations, evaluations
+
+
+async def test_a_pipeline_generates_then_judges_on_one_loop(tmp_path: Path):
+    conversations, evaluations = _folders(tmp_path)
+    generate = FakeGenerate(["Brian", "Ana", "Kai"], str(conversations), evaluations)
+    judge = FakeJudge([], str(evaluations))
+
+    outcomes = await run_stages([generate, judge])
+
+    assert Counter(o.job.kind for o in outcomes) == {"generate": 3, "judge": 3}
+    assert (evaluations / "results.csv").read_text() == (
+        "Ana,Best Practice\nBrian,Best Practice\nKai,Best Practice\n"
+    )
+    for folder in (conversations, evaluations):
+        last = (folder / "events.jsonl").read_text().splitlines()[-1]
+        assert json.loads(last)["stage"] == "generate+judge"
+
+
+async def test_judging_alone_judges_the_conversations_on_disk(tmp_path: Path):
+    conversations, evaluations = _folders(tmp_path)
+    for persona in ("Brian", "Ana"):
+        (conversations / f"{persona}.txt").write_text("user: hi\n")
+    judge = FakeJudge(sorted(conversations.glob("*.txt")), str(evaluations))
+
+    outcomes = await run_stages([judge])
+
+    assert [o.job.kind for o in outcomes] == ["judge", "judge"]
+    assert (evaluations / "results.csv").read_text() == (
+        "Ana,Best Practice\nBrian,Best Practice\n"
+    )
+
+
+async def test_resuming_a_pipeline_redoes_nothing_and_finishes_the_rest(
+    tmp_path: Path,
+):
+    """Brian's conversation and evaluation exist, Ana's conversation only."""
+    conversations, evaluations = _folders(tmp_path)
+    (conversations / "Brian.txt").write_text("user: hi\n")
+    (evaluations / "Brian.tsv").write_text("Brian\tBest Practice\n")
+    (conversations / "Ana.txt").write_text("user: hi\n")
+    generate = FakeGenerate(["Brian", "Ana", "Kai"], str(conversations), evaluations)
+    judge = FakeJudge([], str(evaluations))
+
+    outcomes = await run_stages([generate, judge])
+
+    # Ana's evaluation, and Kai's session and evaluation
+    ran = sorted(o.job.label for o in outcomes if o.status == "finished")
+    assert ran == ["Ana", "Kai", "Kai"]
+    assert (evaluations / "results.csv").read_text().count("\n") == 3
