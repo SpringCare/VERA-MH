@@ -142,6 +142,23 @@ async def test_events_go_to_the_terminal_and_each_stage_folder(tmp_path: Path, c
     assert "judge finished: 2 done, 0 failed, 0 skipped" in capsys.readouterr().out
 
 
+async def test_stages_sharing_a_folder_write_each_event_to_it_once(tmp_path: Path):
+    running, peak = Counter(), Counter()
+    generate = FakeStage(
+        JobKind.GENERATE, str(tmp_path), _jobs(JobKind.GENERATE, 1, running, peak)
+    )
+    judge = FakeStage(
+        JobKind.JUDGE, str(tmp_path), _jobs(JobKind.JUDGE, 1, running, peak)
+    )
+
+    await run_stages([generate, judge])
+
+    lines = (tmp_path / "events.jsonl").read_text().splitlines()
+    types = [json.loads(line)["type"] for line in lines]
+    assert types.count("job_finished") == 2
+    assert types.count("stage_finished") == 1
+
+
 # What we want: generation and judging, faked, as `vera run` will run them.
 # Each session writes a conversation and hands it to judging, which writes one
 # evaluation per conversation; judging then writes results.csv from them.

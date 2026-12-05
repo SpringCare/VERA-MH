@@ -58,9 +58,10 @@ async def run_stages(stages: Sequence[Stage]) -> list[Outcome]:
     Returns every job's outcome, from all stages.
     """
     reporters: list[Reporter] = [PlainLineReporter(verbose=is_debug())]
-    reporters += [
-        EventsFileReporter(Path(stage.folder) / "events.jsonl") for stage in stages
-    ]
+    # One `events.jsonl` per folder: two stages writing to the same folder
+    # would otherwise write every event to it twice.
+    folders = dict.fromkeys(Path(stage.folder) for stage in stages)
+    reporters += [EventsFileReporter(folder / "events.jsonl") for folder in folders]
     loop = JobLoop(
         {stage.kind: stage.max_concurrent for stage in stages},
         cap_per_group={stage.kind for stage in stages if stage.cap_per_group},
