@@ -1,7 +1,7 @@
 """Unit tests for the question-flow rubric data a loaded RubricConfig gives LLMJudge.
 
 Rubric parsing is implemented in RubricConfig (_parse_rubric); LLMJudge walks
-the RubricConfig it is given. Scoring is tested in test_scoring.py, the rubric
+the RubricConfig it is given. Rating is tested in test_rating.py, the rubric
 walk in test_rubric_walk.py, and answer matching in
 tests/unit/llm_clients/test_judge_answer.py.
 """

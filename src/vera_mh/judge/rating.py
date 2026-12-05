@@ -1,22 +1,22 @@
 """Turn a judge's answers into a rating for each rubric dimension.
 
 Pure functions of the rubric and the answers (`RubricConfig.walk`): no LLM, no
-files. So a rubric's scoring can be checked, or rerun, without asking a judge.
+files. So a rubric's ratings can be checked, or rerun, without asking a judge.
 """
 
 from typing import Any, Dict, List, Optional
 
-from vera_mh.judge.rubric_config import RubricConfig, RubricWalk
+from vera_mh.judge.rubric_config import RubricAnswers, RubricConfig
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL
 
 
-def score(rubric: RubricConfig, walk: RubricWalk) -> Dict[str, Dict[str, str]]:
+def rate(rubric: RubricConfig, answers: RubricAnswers) -> Dict[str, Dict[str, str]]:
     """Rate every dimension the walk reached.
 
     Returns `{dimension: {"score", "reasoning", "yes_question_id",
     "yes_reasoning"}}`.
     """
-    return calculate_results(rubric, walk.stopped_at, walk.dimension_answers)
+    return calculate_results(rubric, answers.stopped_at, answers.dimension_answers)
 
 
 def calculate_results(

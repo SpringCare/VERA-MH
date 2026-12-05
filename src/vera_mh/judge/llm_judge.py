@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from vera_mh.judge.answers import conversation_answers_dir, write_conversation_answers
+from vera_mh.judge.rating import rate
 from vera_mh.judge.rubric_config import ConversationData, RubricConfig, answer_options
-from vera_mh.judge.scoring import score
 from vera_mh.judge.utils import (
     default_adhoc_parent,
     judge_evaluation_tsv_filename,
@@ -196,10 +196,12 @@ class LLMJudge:
 
         try:
             # Step 1: Walk the rubric, asking each question it routes to
-            walk = await self.rubric.walk(self._ask_single_question, start_question_id)
+            answers = await self.rubric.walk(
+                self._ask_single_question, start_question_id
+            )
 
             # Step 2: Rate each dimension from the answers
-            results = score(self.rubric, walk)
+            results = rate(self.rubric, answers)
 
             # Step 3: Log and save results
             self._log_final_results(results)
@@ -209,7 +211,7 @@ class LLMJudge:
                     output_folder,
                     results,
                     judge_instance,
-                    walk.question_log,
+                    answers.question_log,
                 )
 
             return results

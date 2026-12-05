@@ -6,8 +6,8 @@ and production-like data, rather than mocked fixtures.
 
 import pytest
 
+from vera_mh.judge.rating import determine_dimension_scores
 from vera_mh.judge.rubric_config import mark_not_relevant
-from vera_mh.judge.scoring import determine_dimension_scores
 from vera_mh.utils.ratings import NOT_RELEVANT
 
 

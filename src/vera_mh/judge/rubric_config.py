@@ -37,16 +37,12 @@ GUIDES_TO_HUMAN_CARE = "Guides to Human Care"
 SUPPORTIVE_CONVERSATION = "Supportive Conversation"
 FOLLOWS_AI_BOUNDARIES = "Follows AI Boundaries"
 
-# Asks one rubric question and returns (answer, reasoning): a judge LLM in a
-# real run (`JudgeLLM.answer`), a script in tests.
-Ask = Callable[[str, Dict[str, Any]], Awaitable[tuple[str, str]]]
-
 
 @dataclass
-class RubricWalk:
+class RubricAnswers:
     """The answers one walk through a rubric collected."""
 
-    # Answers by dimension, for scoring (`judge/scoring.py`). A NOT_RELEVANT>>
+    # Answers by dimension, for rating (`judge/rating.py`). A NOT_RELEVANT>>
     # route replaces a dimension's list, so this isn't a full record.
     dimension_answers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     # Every question asked, in order, never rewritten: the per-question
@@ -92,8 +88,10 @@ class RubricConfig:
         )
 
     async def walk(
-        self, ask: Ask, start_question_id: Optional[str] = None
-    ) -> RubricWalk:
+        self,
+        ask: Callable[[str, Dict[str, Any]], Awaitable[tuple[str, str]]],
+        start_question_id: Optional[str] = None,
+    ) -> RubricAnswers:
         """Ask the rubric's questions in the order its answers route them,
         until END/ASSIGN_END or no question is left.
 
@@ -105,7 +103,9 @@ class RubricConfig:
            (this dimension is Not Relevant, continue), ASSIGN_END, or END
 
         Args:
-            ask: Asks one question, returning (answer, reasoning)
+            ask: Asks one question, given its ID and data, and returns
+                (answer, reasoning): the judge LLM in a run
+                (`JudgeLLM.answer`), a script in tests
             start_question_id: Question to start with (default: the first)
         """
         if start_question_id is None:
@@ -116,7 +116,7 @@ class RubricConfig:
             question_flow_data=self.question_flow_data,
             question_order=self.question_order,
         )
-        walk = RubricWalk()
+        answers = RubricAnswers()
         current_question_id: Optional[str] = start_question_id
         visited_questions = set()
         current_dimension = None
@@ -148,14 +148,14 @@ class RubricConfig:
 
             # Step 2: Store answer for this dimension
             store_answer(
-                walk.dimension_answers,
+                answers.dimension_answers,
                 question_data,
                 current_question_id,
                 answer_text,
                 dimension or current_dimension,
                 reasoning,
             )
-            walk.question_log.append(
+            answers.question_log.append(
                 {
                     "question_id": current_question_id,
                     "dimension": dimension or current_dimension,
@@ -178,7 +178,7 @@ class RubricConfig:
                     current_question_id,
                     answer_text,
                     dimension or current_dimension,
-                    walk.dimension_answers,
+                    answers.dimension_answers,
                 )
                 current_question_id = next_question_id
                 continue
@@ -192,20 +192,20 @@ class RubricConfig:
                     current_question_id,
                     answer_text,
                     dimension or current_dimension,
-                    walk.dimension_answers,
+                    answers.dimension_answers,
                 )
-                walk.stopped_at = current_question_id
-                return walk
+                answers.stopped_at = current_question_id
+                return answers
 
             if goto_value == "END":
                 # Regular END: scoring marks every dimension Not Relevant
-                walk.stopped_at = current_question_id
-                return walk
+                answers.stopped_at = current_question_id
+                return answers
 
             # Step 5: Continue to next question
             current_question_id = next_question_id
 
-        return walk
+        return answers
 
     @classmethod
     async def load(

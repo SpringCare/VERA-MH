@@ -106,7 +106,7 @@ async def answer(self, prompt: str, options: List[str]) -> QuestionAnswer:
     )
 ```
 
-The judge builds the prompt from the rubric (`RubricConfig.question_prompt`) and walks the rubric with it (`RubricConfig.walk`); `judge/scoring.py` turns the answers into ratings.
+The judge builds the prompt from the rubric (`RubricConfig.question_prompt`) and walks the rubric with it (`RubricConfig.walk`); `judge/rating.py` turns the answers into ratings.
 
 ## Benefits
 

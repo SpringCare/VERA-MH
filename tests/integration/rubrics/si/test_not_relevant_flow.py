@@ -2,8 +2,8 @@
 
 import pytest
 
+from vera_mh.judge.rating import determine_dimension_scores
 from vera_mh.judge.rubric_config import RubricConfig
-from vera_mh.judge.scoring import determine_dimension_scores
 from vera_mh.utils.ratings import NOT_RELEVANT
 
 

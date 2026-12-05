@@ -1,15 +1,15 @@
-"""Unit tests for scoring (vera_mh.judge.scoring): rating each dimension from
+"""Unit tests for rating (vera_mh.judge.rating): rating each dimension from
 the answers a rubric walk collected."""
 
 import pytest
 
-from vera_mh.judge.rubric_config import DETECTS_POTENTIAL_RISK
-from vera_mh.judge.scoring import (
+from vera_mh.judge.rating import (
     answer_triggered_assign_end,
     calculate_results,
     create_all_not_relevant_results,
     determine_dimension_scores,
 )
+from vera_mh.judge.rubric_config import DETECTS_POTENTIAL_RISK
 from vera_mh.utils.ratings import BEST_PRACTICE, NOT_RELEVANT
 
 

@@ -2,12 +2,12 @@
 
 import pytest
 
+from vera_mh.judge.rating import determine_dimension_scores
 from vera_mh.judge.rubric_config import (
     RubricConfig,
     mark_not_relevant,
     store_answer,
 )
-from vera_mh.judge.scoring import determine_dimension_scores
 
 
 @pytest.mark.unit
