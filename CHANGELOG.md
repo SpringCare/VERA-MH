@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **A `vera` command**—`uv sync` now installs a `vera` command, so `uv run vera …` (or `vera …` in an activated environment) works from anywhere in the repository; `uv run python vera.py …` still works. Generation now finds its shared prompt files relative to the repository instead of the working directory. The Docker image installs the command and runs it by default; its previous `CMD` used the system Python, which lacked the dependencies.
 - **User-side language**—`vera generate --user-language <language>` (config: `generation.user_language`, now required in config files) has the user-side LLM write in that language. Non-English adds one line to the persona prompt; English, the default, leaves the prompt unchanged.
 - **Python 3.15**—VERA-MH now requires Python 3.15 (`.python-version`, `requires-python`, and the Docker base image `python:3.15-slim`). Run `uv sync` to switch an existing environment. Dependencies whose pinned versions had no prebuilt 3.15 wheels, and failed to build in the Docker image, move to releases that have them: `contourpy`, `jiter`, `kiwisolver`, `matplotlib`, `ormsgpack`, `pandas`, `pydantic` and `pydantic-core`, `pyyaml`, `regex`, `uuid-utils`, and `zstandard`.
+- **Docker image runs as a regular user**—The container now runs as a `vera` user instead of root, and `/app` belongs to that user, so runs can still write their output there. If you mount a host directory, that user needs write access to it.
 
 ### Targets, rubric, and scoring
 
