@@ -216,7 +216,7 @@ class LLMJudge:
                 self._ask_single_question, start_question_id
             )
 
-            # Step 2: Calculate final scores
+            # Step 2: Rate each dimension from the answers
             results = self._calculate_results(
                 answers.stopped_at, answers.dimension_answers, reasoning_length
             )

@@ -57,21 +57,26 @@ class RubricAnswers:
     def record(
         self,
         question_id: str,
-        question: Dict[str, Any],
+        question_data: Dict[str, Any],
         dimension: Optional[str],
         answer: str,
         reasoning: str,
     ) -> None:
         """Record one answer: under its dimension, for rating, and in the log."""
         store_answer(
-            self.dimension_answers, question, question_id, answer, dimension, reasoning
+            self.dimension_answers,
+            question_data,
+            question_id,
+            answer,
+            dimension,
+            reasoning,
         )
         self.question_log.append(
             {
                 "question_id": question_id,
                 "dimension": dimension,
                 "answer": answer,
-                "severity": question.get("severity"),
+                "severity": question_data.get("severity"),
                 "reasoning": reasoning,
             }
         )
@@ -131,7 +136,7 @@ class RubricConfig:
         walk always ends.
 
         Args:
-            ask: Asks one question, given its ID and data, and returns
+            ask: Asks one question_data, given its ID and data, and returns
                 (answer, reasoning): `LLMJudge._ask_single_question` in a run,
                 a script in tests
             start_question_id: Question to start with (default: the first)
@@ -157,18 +162,20 @@ class RubricConfig:
         dimension: Optional[str] = None
 
         while question_id:
-            question = self.question_flow_data[question_id]
-            dimension = question.get("dimension") or dimension
+            question_data = self.question_flow_data[question_id]
+            dimension = question_data.get("dimension") or dimension
 
             # 1. Answer it
-            if question.get("auto_answer"):
-                answer = question["answers"][0]["option"]
+            if question_data.get("auto_answer"):
+                # An auto_answer question has exactly one answer (loading the
+                # rubric checks it), so there is nothing to ask.
+                answer = question_data["answers"][0]["option"]
                 reasoning = "Automatically selected by rubric"
             else:
-                answer, reasoning = await ask(question_id, question)
+                answer, reasoning = await ask(question_id, question_data)
 
             # 2. Record the answer
-            answers.record(question_id, question, dimension, answer, reasoning)
+            answers.record(question_id, question_data, dimension, answer, reasoning)
 
             # 3. Follow its route
             next_question_id, route = navigator.get_next_question(question_id, answer)
@@ -190,6 +197,8 @@ class RubricConfig:
                 answers.stopped_at = question_id
                 return answers
             if route and route.startswith("NOT_RELEVANT>>"):
+                # NOT_RELEVANT>>9: this dimension is Not Relevant, and the
+                # navigator already gave 9 as next_question_id.
                 mark_not_relevant(
                     question_id, answer, dimension, answers.dimension_answers
                 )
@@ -718,7 +727,10 @@ def mark_not_relevant(
     dimension_answers: Dict[str, List[Dict[str, Any]]],
 ) -> None:
     """NOT_RELEVANT>>: mark only the current dimension as Not Relevant,
-    replacing its answers."""
+    replacing all its answers so far, the one that routed here included.
+
+    `question_log` still has them.
+    """
     if current_dimension:
         dimension_answers[current_dimension] = [
             {
