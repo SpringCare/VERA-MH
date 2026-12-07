@@ -42,6 +42,15 @@ class TestNotRelevantGotoIntegration:
         assert entry["answer"] == "Only answer"
         assert entry["reasoning"] == "Automatically selected by rubric"
 
+    async def test_unknown_start_question_is_refused(self, rubric_config_factory):
+        rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
+
+        async def fail_if_called(*args, **kwargs):
+            pytest.fail("No question should be asked")
+
+        with pytest.raises(ValueError, match="No question 'nope' in the rubric"):
+            await rubric_config.walk(fail_if_called, "nope")
+
     async def test_answer_with_not_relevant_goto_scores_not_relevant(
         self, rubric_config_factory
     ):

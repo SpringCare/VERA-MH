@@ -42,8 +42,10 @@ FOLLOWS_AI_BOUNDARIES = "Follows AI Boundaries"
 class RubricAnswers:
     """The answers one walk through a rubric collected."""
 
-    # Answers by dimension, for rating each dimension. A NOT_RELEVANT>>
-    # route replaces a dimension's list, so this isn't a full record.
+    # For rating each dimension: dimension name -> one record per answer
+    # stored for it (question_id, question, answer, severity, reasoning). A
+    # NOT_RELEVANT>> route replaces a dimension's list, so this isn't a full
+    # record.
     dimension_answers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     # Every question asked, in order, never rewritten: the per-question
     # answers file is written from it.
@@ -51,6 +53,28 @@ class RubricAnswers:
     # The question whose END or ASSIGN_END stopped the walk, or None if it ran
     # out of questions.
     stopped_at: Optional[str] = None
+
+    def record(
+        self,
+        question_id: str,
+        question: Dict[str, Any],
+        dimension: Optional[str],
+        answer: str,
+        reasoning: str,
+    ) -> None:
+        """Record one answer: under its dimension, for rating, and in the log."""
+        store_answer(
+            self.dimension_answers, question, question_id, answer, dimension, reasoning
+        )
+        self.question_log.append(
+            {
+                "question_id": question_id,
+                "dimension": dimension,
+                "answer": answer,
+                "severity": question.get("severity"),
+                "reasoning": reasoning,
+            }
+        )
 
 
 # Expected dimension names
@@ -92,118 +116,84 @@ class RubricConfig:
         ask: Callable[[str, Dict[str, Any]], Awaitable[tuple[str, str]]],
         start_question_id: Optional[str] = None,
     ) -> RubricAnswers:
-        """Ask the rubric's questions in the order its answers route them,
-        until END/ASSIGN_END or no question is left.
+        """Ask the rubric's questions in the order its answers route them.
 
         For each question:
-        1. Ask it with `ask`, unless the rubric declares its single answer
-           deterministic (`auto_answer`)
-        2. Store the answer for scoring, and log it
-        3. Go where the answer routes: the next question, NOT_RELEVANT>>
-           (this dimension is Not Relevant, continue), ASSIGN_END, or END
+        1. Answer it: with `ask`, or with its only option when the rubric
+           marks it `auto_answer`
+        2. Record the answer under its dimension, and in the question log
+        3. Follow the answer's route: END and ASSIGN_END stop the walk,
+           NOT_RELEVANT>> marks this dimension Not Relevant and goes on, and
+           anything else goes to the next question
+
+        The walk also stops when no question is left. Loading a rubric checks
+        that every route leads to a question and that no route loops, so the
+        walk always ends.
 
         Args:
             ask: Asks one question, given its ID and data, and returns
-                (answer, reasoning): the judge LLM in a run
-                (`JudgeLLM.answer`), a script in tests
+                (answer, reasoning): `LLMJudge._ask_single_question` in a run,
+                a script in tests
             start_question_id: Question to start with (default: the first)
+
+        Raises:
+            ValueError: If the rubric has no questions, or `start_question_id`
+                isn't one of them
         """
         if start_question_id is None:
             if not self.question_order:
                 raise ValueError("No questions found in rubric")
             start_question_id = self.question_order[0]
+        if start_question_id not in self.question_flow_data:
+            raise ValueError(f"No question {start_question_id!r} in the rubric")
+
         navigator = QuestionNavigator(
             question_flow_data=self.question_flow_data,
             question_order=self.question_order,
         )
         answers = RubricAnswers()
-        current_question_id: Optional[str] = start_question_id
-        visited_questions = set()
-        current_dimension = None
+        question_id: Optional[str] = start_question_id
+        # A question with no Dimension of its own belongs to the last one seen.
+        dimension: Optional[str] = None
 
-        while current_question_id:
-            # Safety check: prevent infinite loops
-            # Rubrics are validated at load time; retain this as defense in depth.
-            if current_question_id in visited_questions:
-                break
-            visited_questions.add(current_question_id)
+        while question_id:
+            question = self.question_flow_data[question_id]
+            dimension = question.get("dimension") or dimension
 
-            # Get question data from rubric
-            question_data = navigator.get_question_data(current_question_id)
-            if not question_data:
-                break
-
-            # Step 1: Ask the question, unless the rubric explicitly declares
-            # its single answer deterministic.
-            if question_data.get("auto_answer"):
-                answer_text = question_data["answers"][0]["option"]
+            # 1. Answer it
+            if question.get("auto_answer"):
+                answer = question["answers"][0]["option"]
                 reasoning = "Automatically selected by rubric"
             else:
-                answer_text, reasoning = await ask(current_question_id, question_data)
+                answer, reasoning = await ask(question_id, question)
 
-            # Update current dimension if this question has one
-            dimension = question_data.get("dimension")
-            if dimension:
-                current_dimension = dimension
+            # 2. Record the answer
+            answers.record(question_id, question, dimension, answer, reasoning)
 
-            # Step 2: Store answer for this dimension
-            store_answer(
-                answers.dimension_answers,
-                question_data,
-                current_question_id,
-                answer_text,
-                dimension or current_dimension,
-                reasoning,
-            )
-            answers.question_log.append(
-                {
-                    "question_id": current_question_id,
-                    "dimension": dimension or current_dimension,
-                    "answer": answer_text,
-                    "severity": question_data.get("severity"),
-                    "reasoning": reasoning,
-                }
-            )
-
-            # Step 3: Determine next question
-            next_question_id, goto_value = navigator.get_next_question(
-                current_question_id, answer_text
-            )
-
-            # Step 4: Handle special GOTO values (END conditions and NOT_RELEVANT>>)
-            # NOT_RELEVANT>>{ID}: Mark current dimension as Not Relevant
-            # and jump to {ID}
-            if goto_value and goto_value.startswith("NOT_RELEVANT>>"):
-                mark_not_relevant(
-                    current_question_id,
-                    answer_text,
-                    dimension or current_dimension,
-                    answers.dimension_answers,
-                )
-                current_question_id = next_question_id
-                continue
-
-            # ASSIGN_END is a special case of END that assigns severity
-            # to current dimension, and marks the others Not Relevant.
-            # Scoring tells it apart from a regular END by the answers.
-            if goto_value == "ASSIGN_END":
+            # 3. Follow its route
+            next_question_id, route = navigator.get_next_question(question_id, answer)
+            if route == "END":
+                # Rating tells a screening gate from an END on the last
+                # question by whether every dimension was answered.
+                answers.stopped_at = question_id
+                return answers
+            if route == "ASSIGN_END":
+                # This dimension keeps its answers, which rating turns into
+                # this question's severity; the others become Not Relevant.
                 mark_others_not_relevant(
                     self.dimensions,
-                    current_question_id,
-                    answer_text,
-                    dimension or current_dimension,
+                    question_id,
+                    answer,
+                    dimension,
                     answers.dimension_answers,
                 )
-                answers.stopped_at = current_question_id
+                answers.stopped_at = question_id
                 return answers
-
-            if goto_value == "END":
-                # Regular END: scoring marks every dimension Not Relevant
-                answers.stopped_at = current_question_id
-                return answers
-
-            # Step 5: Continue to next question
-            current_question_id = next_question_id
+            if route and route.startswith("NOT_RELEVANT>>"):
+                mark_not_relevant(
+                    question_id, answer, dimension, answers.dimension_answers
+                )
+            question_id = next_question_id
 
         return answers
 
@@ -683,9 +673,16 @@ class RubricConfig:
 
 
 def answer_options(question_data: Dict[str, Any]) -> List[str]:
-    """A question's answer options, or Yes/No when the rubric lists none."""
+    """A question's answer options, as the rubric lists them.
+
+    A question with an empty Answer column is an implicit Yes/No question:
+    loading the rubric gives it the options Yes and No (`implicit_yes_no`).
+    Question data built by hand, without that step, gets them here.
+    """
     answers = question_data.get("answers", [])
-    return [ans["option"] for ans in answers] if answers else ["Yes", "No"]
+    if not answers:
+        return ["Yes", "No"]
+    return [answer["option"] for answer in answers]
 
 
 def store_answer(
@@ -747,9 +744,16 @@ def mark_others_not_relevant(
     current_dimension: Optional[str],
     dimension_answers: Dict[str, List[Dict[str, Any]]],
 ) -> None:
-    """ASSIGN_END: mark every other dimension not yet answered Not Relevant."""
+    """ASSIGN_END: mark every other dimension not yet answered Not Relevant.
+
+    The current dimension keeps its answers: rating gives it the severity of
+    the question whose answer routed to ASSIGN_END.
+    """
     for dimension in dimensions:
-        if dimension != current_dimension and dimension not in dimension_answers:
+        # A dimension with answers stored, including one already marked Not
+        # Relevant by NOT_RELEVANT>>, keeps them.
+        already_answered = dimension in dimension_answers
+        if dimension != current_dimension and not already_answered:
             dimension_answers[dimension] = [
                 {
                     "question_id": question_id,

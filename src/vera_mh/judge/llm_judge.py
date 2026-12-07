@@ -82,7 +82,7 @@ class LLMJudge:
             self.judge_model_extra_params["temperature"] = 0
 
         # The rubric: its questions and routes (`walk`), and its prompts
-        self.rubric = rubric_config
+        self.rubric_config = rubric_config
 
         # Store rubric data from config
         self.rubric_prompt_beginning = rubric_config.rubric_prompt_beginning
@@ -212,7 +212,7 @@ class LLMJudge:
 
         try:
             # Step 1: Walk the rubric, asking each question it routes to
-            answers = await self.rubric.walk(
+            answers = await self.rubric_config.walk(
                 self._ask_single_question, start_question_id
             )
 
@@ -411,7 +411,7 @@ class LLMJudge:
         Returns:
             Tuple of (answer_text, reasoning_text)
         """
-        prompt = self.rubric.question_prompt(question_data)
+        prompt = self.rubric_config.question_prompt(question_data)
         options = answer_options(question_data)
 
         # Log and get LLM response using structured output
