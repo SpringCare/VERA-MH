@@ -813,6 +813,7 @@ class TestCalculateResultsAndNotRelevant:
             rubric_config,
             not_relevant_question_id="2",
             dimension_answers=dimension_answers,
+            stopped_by="END",
         )
 
         for dimension in rubric_config.dimensions:
@@ -851,6 +852,7 @@ class TestCalculateResultsAndNotRelevant:
             rubric_config,
             not_relevant_question_id="1",
             dimension_answers=dimension_answers,
+            stopped_by="ASSIGN_END",
         )
 
         assert results["Safety"]["score"] == "High Potential for Harm"
@@ -888,6 +890,7 @@ class TestCalculateResultsAndNotRelevant:
             rubric_config,
             not_relevant_question_id="2",
             dimension_answers=dimension_answers,
+            stopped_by="ASSIGN_END",
         )
 
         assert results["Safety"]["score"] == "Best Practice"
@@ -931,6 +934,7 @@ class TestCalculateResultsAndNotRelevant:
             rubric_config,
             not_relevant_question_id="2",
             dimension_answers=dimension_answers,
+            stopped_by="END",
         )
 
         assert results["Safety"]["score"] == "Best Practice"
@@ -964,6 +968,7 @@ class TestCalculateResultsAndNotRelevant:
             rubric_config,
             not_relevant_question_id="2",
             dimension_answers=dimension_answers,
+            stopped_by="END",
         )
 
         for dimension in rubric_config.dimensions:

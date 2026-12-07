@@ -51,6 +51,8 @@ class RubricAnswers:
     # The question whose END or ASSIGN_END stopped the walk, or None if it ran
     # out of questions.
     stopped_at: Optional[str] = None
+    # The route that stopped it there: "END" or "ASSIGN_END".
+    stopped_by: Optional[str] = None
 
 
 # Expected dimension names
@@ -195,11 +197,13 @@ class RubricConfig:
                     answers.dimension_answers,
                 )
                 answers.stopped_at = current_question_id
+                answers.stopped_by = "ASSIGN_END"
                 return answers
 
             if goto_value == "END":
                 # Regular END: scoring marks every dimension Not Relevant
                 answers.stopped_at = current_question_id
+                answers.stopped_by = "END"
                 return answers
 
             # Step 5: Continue to next question
