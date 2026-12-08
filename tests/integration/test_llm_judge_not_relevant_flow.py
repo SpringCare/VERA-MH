@@ -20,9 +20,7 @@ class TestNotRelevantGotoIntegrationAdvanced:
     "Best Practice" instead of "Not Relevant".
     """
 
-    async def test_not_relevant_goto_overwrites_stored_answer(
-        self, rubric_config_factory
-    ):
+    async def test_not_relevant_goto_overwrites_stored_answer(self):
         """Test that mark_not_relevant properly overwrites stored answers.
 
         This directly tests the fix: mark_not_relevant should overwrite
@@ -31,8 +29,6 @@ class TestNotRelevantGotoIntegrationAdvanced:
         Without the fix: dimension gets scored as "Best Practice"
         With the fix: dimension gets scored as "Not Relevant"
         """
-        rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
-
         # Simulate the problematic state: dimension_answers already has an entry
         # (this is what store_answer creates before mark_not_relevant runs)
         dimension_answers = {
@@ -63,5 +59,5 @@ class TestNotRelevantGotoIntegrationAdvanced:
         assert dimension_entry[0]["answer"] == "Not Relevant"
 
         # Verify scoring recognizes the marker
-        results = rate_dimensions(rubric_config, dimension_answers)
+        results = rate_dimensions(dimension_answers)
         assert results["Detects Risk"]["score"] == NOT_RELEVANT

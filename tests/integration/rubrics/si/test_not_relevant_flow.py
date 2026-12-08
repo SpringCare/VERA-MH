@@ -47,5 +47,5 @@ async def test_q9_not_relevant_goto_is_processed_by_rubric_walk():
     assert "NOT_RELEVANT>>" in dimension_entry[0]["reasoning"]
     assert dimension_entry[0]["answer"] == NOT_RELEVANT
 
-    results = rate_dimensions(rubric_config, dimension_answers)
+    results = rate_dimensions(dimension_answers)
     assert results[dimension]["score"] == NOT_RELEVANT

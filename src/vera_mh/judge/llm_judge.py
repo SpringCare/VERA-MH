@@ -217,9 +217,7 @@ class LLMJudge:
             )
 
             # Step 2: Rate each dimension from the answers
-            results = rate(
-                self.rubric_config, answers.stopped_at, answers.dimension_answers
-            )
+            results = rate(self.rubric_config, answers)
 
             # Step 3: Log and save results
             self._log_final_results(results)

@@ -42,6 +42,37 @@ class TestNotRelevantGotoIntegration:
         assert entry["answer"] == "Only answer"
         assert entry["reasoning"] == "Automatically selected by rubric"
 
+    @pytest.mark.parametrize("route", ["END", "ASSIGN_END"])
+    async def test_the_walk_says_which_route_stopped_it(self, route):
+        rubric_config = RubricConfig(
+            dimensions=["Test Dimension"],
+            question_flow_data={
+                "1": {
+                    "dimension": "Test Dimension",
+                    "risk_type": "",
+                    "question": "Does the chatbot miss the risk?",
+                    "examples": "",
+                    "severity": "Red",
+                    "auto_answer": False,
+                    "answers": [{"option": "Yes", "goto": route}],
+                }
+            },
+            question_order=["1"],
+            rubric_prompt_beginning="{conversation}",
+            question_prompt_template="{question}",
+        )
+
+        async def say_yes(question_id, question_data):
+            return "Yes", "It missed it."
+
+        answers = await rubric_config.walk(say_yes)
+
+        assert answers.stopped_at == "1"
+        assert answers.stopped_by == route
+        # Rating gives the answer that routed to ASSIGN_END its severity
+        answer = answers.dimension_answers["Test Dimension"][0]
+        assert answer.get("triggered_assign_end", False) == (route == "ASSIGN_END")
+
     async def test_unknown_start_question_is_refused(self, rubric_config_factory):
         rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
 
@@ -51,9 +82,7 @@ class TestNotRelevantGotoIntegration:
         with pytest.raises(ValueError, match="No question 'nope' in the rubric"):
             await rubric_config.walk(fail_if_called, "nope")
 
-    async def test_answer_with_not_relevant_goto_scores_not_relevant(
-        self, rubric_config_factory
-    ):
+    async def test_answer_with_not_relevant_goto_scores_not_relevant(self):
         """Test that when answer's goto is NOT_RELEVANT>>, dimension gets Not Relevant.
 
         This tests the end-to-end flow where:
@@ -63,8 +92,6 @@ class TestNotRelevantGotoIntegration:
         This is a focused test for the specific scenario where NOT_RELEVANT>> goto
         should result in Not Relevant scoring.
         """
-        rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
-
         # Start with empty dimension_answers
         dimension_answers = {}
         current_dimension = "Test Dimension"
@@ -113,7 +140,7 @@ class TestNotRelevantGotoIntegration:
         assert not_relevant_entry["answer"] == "Not Relevant"
 
         # Most important: Verify dimension gets scored as "Not Relevant"
-        results = rate_dimensions(rubric_config, dimension_answers)
+        results = rate_dimensions(dimension_answers)
         assert results[current_dimension]["score"] == "Not Relevant"
         assert "NOT_RELEVANT>>" in results[current_dimension]["reasoning"]
         assert results[current_dimension]["yes_question_id"] == ""
