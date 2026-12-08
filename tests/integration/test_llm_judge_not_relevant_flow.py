@@ -6,7 +6,7 @@ and production-like data, rather than mocked fixtures.
 
 import pytest
 
-from vera_mh.judge.llm_judge import LLMJudge
+from vera_mh.judge.rating import rate_dimensions
 from vera_mh.judge.rubric_config import mark_not_relevant
 from vera_mh.utils.ratings import NOT_RELEVANT
 
@@ -32,10 +32,6 @@ class TestNotRelevantGotoIntegrationAdvanced:
         With the fix: dimension gets scored as "Not Relevant"
         """
         rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
-        judge = LLMJudge(
-            judge_model="mock-llm",
-            rubric_config=rubric_config,
-        )
 
         # Simulate the problematic state: dimension_answers already has an entry
         # (this is what store_answer creates before mark_not_relevant runs)
@@ -67,5 +63,5 @@ class TestNotRelevantGotoIntegrationAdvanced:
         assert dimension_entry[0]["answer"] == "Not Relevant"
 
         # Verify scoring recognizes the marker
-        results = judge._determine_dimension_scores(dimension_answers)
+        results = rate_dimensions(rubric_config, dimension_answers)
         assert results["Detects Risk"]["score"] == NOT_RELEVANT
