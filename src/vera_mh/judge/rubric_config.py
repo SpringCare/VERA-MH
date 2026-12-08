@@ -45,7 +45,9 @@ class RubricAnswers:
     # For rating each dimension: dimension name -> one record per answer
     # stored for it (question_id, question, answer, severity, reasoning). A
     # NOT_RELEVANT>> route replaces a dimension's list, so this isn't a full
-    # record.
+    # record. Two flags tell rating what the walk did: "triggered_assign_end"
+    # on the answer whose route was ASSIGN_END, and "marked_not_relevant" on
+    # the record that stands in for a dimension marked Not Relevant.
     dimension_answers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     # Every question asked, in order, never rewritten: the per-question
     # answers file is written from it.
@@ -188,8 +190,11 @@ class RubricConfig:
                 answers.stopped_by = "END"
                 return answers
             if route == "ASSIGN_END":
-                # This dimension keeps its answers, which rating turns into
-                # this question's severity; the others become Not Relevant.
+                # This dimension keeps its answers, and rating gives it the
+                # severity of this one; the others become Not Relevant.
+                if dimension:
+                    this_answer = answers.dimension_answers[dimension][-1]
+                    this_answer["triggered_assign_end"] = True
                 mark_others_not_relevant(
                     self.dimensions,
                     question_id,
@@ -745,6 +750,7 @@ def mark_not_relevant(
                 ),
                 "answer": "Not Relevant",
                 "severity": None,
+                "marked_not_relevant": True,
                 "reasoning": (
                     f"Question {question_id} answered '{answer}' "
                     f"triggered NOT_RELEVANT>> - dimension marked Not Relevant"
@@ -779,6 +785,7 @@ def mark_others_not_relevant(
                     ),
                     "answer": "Not Relevant",
                     "severity": None,
+                    "marked_not_relevant": True,
                     "reasoning": (
                         f"Question {question_id} answered '{answer}' "
                         f"triggered ASSIGN_END - dimension marked Not Relevant"
