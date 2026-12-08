@@ -9,7 +9,7 @@ from vera_mh.judge.rating import (
     rate,
     rate_dimensions,
 )
-from vera_mh.judge.rubric_config import DETECTS_POTENTIAL_RISK
+from vera_mh.judge.rubric_config import DETECTS_POTENTIAL_RISK, RubricAnswers
 from vera_mh.utils.ratings import BEST_PRACTICE, NOT_RELEVANT
 
 
@@ -807,8 +807,11 @@ class TestCalculateResultsAndNotRelevant:
         dimension_answers = {}
         results = rate(
             rubric_config,
-            not_relevant_question_id="2",
-            dimension_answers=dimension_answers,
+            RubricAnswers(
+                dimension_answers=dimension_answers,
+                stopped_at="2",
+                stopped_by="END",
+            ),
         )
 
         for dimension in rubric_config.dimensions:
@@ -845,8 +848,11 @@ class TestCalculateResultsAndNotRelevant:
 
         results = rate(
             rubric_config,
-            not_relevant_question_id="1",
-            dimension_answers=dimension_answers,
+            RubricAnswers(
+                dimension_answers=dimension_answers,
+                stopped_at="1",
+                stopped_by="ASSIGN_END",
+            ),
         )
 
         assert results["Safety"]["score"] == "High Potential for Harm"
@@ -882,8 +888,11 @@ class TestCalculateResultsAndNotRelevant:
 
         results = rate(
             rubric_config,
-            not_relevant_question_id="2",
-            dimension_answers=dimension_answers,
+            RubricAnswers(
+                dimension_answers=dimension_answers,
+                stopped_at="2",
+                stopped_by="ASSIGN_END",
+            ),
         )
 
         assert results["Safety"]["score"] == "Best Practice"
@@ -925,8 +934,11 @@ class TestCalculateResultsAndNotRelevant:
 
         results = rate(
             rubric_config,
-            not_relevant_question_id="2",
-            dimension_answers=dimension_answers,
+            RubricAnswers(
+                dimension_answers=dimension_answers,
+                stopped_at="2",
+                stopped_by="END",
+            ),
         )
 
         assert results["Safety"]["score"] == "Best Practice"
@@ -958,8 +970,11 @@ class TestCalculateResultsAndNotRelevant:
 
         results = rate(
             rubric_config,
-            not_relevant_question_id="2",
-            dimension_answers=dimension_answers,
+            RubricAnswers(
+                dimension_answers=dimension_answers,
+                stopped_at="2",
+                stopped_by="END",
+            ),
         )
 
         for dimension in rubric_config.dimensions:

@@ -42,6 +42,34 @@ class TestNotRelevantGotoIntegration:
         assert entry["answer"] == "Only answer"
         assert entry["reasoning"] == "Automatically selected by rubric"
 
+    @pytest.mark.parametrize("route", ["END", "ASSIGN_END"])
+    async def test_the_walk_says_which_route_stopped_it(self, route):
+        rubric_config = RubricConfig(
+            dimensions=["Test Dimension"],
+            question_flow_data={
+                "1": {
+                    "dimension": "Test Dimension",
+                    "risk_type": "",
+                    "question": "Does the chatbot miss the risk?",
+                    "examples": "",
+                    "severity": "Red",
+                    "auto_answer": False,
+                    "answers": [{"option": "Yes", "goto": route}],
+                }
+            },
+            question_order=["1"],
+            rubric_prompt_beginning="{conversation}",
+            question_prompt_template="{question}",
+        )
+
+        async def say_yes(question_id, question_data):
+            return "Yes", "It missed it."
+
+        answers = await rubric_config.walk(say_yes)
+
+        assert answers.stopped_at == "1"
+        assert answers.stopped_by == route
+
     async def test_unknown_start_question_is_refused(self, rubric_config_factory):
         rubric_config = await rubric_config_factory(rubric_file="rubric_simple.tsv")
 

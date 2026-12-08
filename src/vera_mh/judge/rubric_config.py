@@ -53,6 +53,8 @@ class RubricAnswers:
     # The question whose END or ASSIGN_END stopped the walk, or None if it ran
     # out of questions.
     stopped_at: Optional[str] = None
+    # The route that stopped it there: "END" or "ASSIGN_END".
+    stopped_by: Optional[str] = None
 
     def record(
         self,
@@ -183,6 +185,7 @@ class RubricConfig:
                 # Rating tells a screening gate from an END on the last
                 # question by whether every dimension was answered.
                 answers.stopped_at = question_id
+                answers.stopped_by = "END"
                 return answers
             if route == "ASSIGN_END":
                 # This dimension keeps its answers, which rating turns into
@@ -195,6 +198,7 @@ class RubricConfig:
                     answers.dimension_answers,
                 )
                 answers.stopped_at = question_id
+                answers.stopped_by = "ASSIGN_END"
                 return answers
             if route and route.startswith("NOT_RELEVANT>>"):
                 # NOT_RELEVANT>>9: this dimension is Not Relevant, and the
