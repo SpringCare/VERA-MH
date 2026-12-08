@@ -9,6 +9,11 @@ from typing import Any, Dict, List, Optional, Protocol, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from vera_mh.llm_clients.question import (
+    QuestionAnswer,
+    QuestionResponse,
+    match_answer_to_options,
+)
 from vera_mh.utils.role import Role
 
 T = TypeVar("T", bound=BaseModel)
@@ -569,3 +574,44 @@ class JudgeLLM(LLMInterface):
             LLMGenerationFailed: If structured output generation fails after retries
         """
         pass
+
+    async def answer(self, prompt: str, options: List[str]) -> QuestionAnswer:
+        """Ask one judge question and match the reply to one of its options.
+
+        A reply that matches no option is not guessed at: the question is
+        asked once more, naming the options, and a second miss raises.
+
+        Raises:
+            ValueError: If there are no options, before any model call
+            LLMGenerationFailed: If the structured reply fails after retries,
+                or neither reply matches an option
+        """
+        if not options:
+            raise ValueError("A judge question needs at least one option")
+        response = await self.generate_structured_response(prompt, QuestionResponse)
+        matched = match_answer_to_options(response.answer, options)
+        if matched is not None:
+            return QuestionAnswer(
+                answer=matched, reasoning=response.reasoning, reply=response.answer
+            )
+
+        unmatched_reply = response.answer
+        retry_prompt = (
+            f"{prompt}\n\nYour previous answer, {unmatched_reply!r}, is not one of "
+            f"the options. Answer with exactly one of: {options}."
+        )
+        response = await self.generate_structured_response(
+            retry_prompt, QuestionResponse
+        )
+        matched = match_answer_to_options(response.answer, options)
+        if matched is None:
+            raise LLMGenerationFailed(
+                f"Neither reply ({unmatched_reply!r}, then {response.answer!r}) "
+                f"matches an option: {options}"
+            )
+        return QuestionAnswer(
+            answer=matched,
+            reasoning=response.reasoning,
+            reply=response.answer,
+            unmatched_reply=unmatched_reply,
+        )

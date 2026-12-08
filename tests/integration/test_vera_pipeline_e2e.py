@@ -28,6 +28,7 @@ from tests.mocks.mock_llm import MockLLM
 from vera_mh import cli as vera
 from vera_mh.llm_clients.config import Config
 from vera_mh.llm_clients.llm_factory import LLMFactory
+from vera_mh.llm_clients.question import QuestionAnswer
 from vera_mh.utils.role import Role
 from vera_mh.vera_cli import config as cli_config
 
@@ -88,17 +89,32 @@ def _pooled_folder(stdout: str) -> Path:
     return Path(line[len(marker) :])
 
 
+class _FirstOptionJudge(MockLLM):
+    """A mock judge that answers every question with its first option.
+
+    `MockLLM`'s schema example always answers "Yes", which isn't an option on
+    every rubric question, and the judge no longer guesses an option for a
+    reply that matches none.
+    """
+
+    async def answer(self, prompt: str, options: list[str]) -> QuestionAnswer:
+        return QuestionAnswer(
+            answer=options[0], reasoning="Mock reasoning.", reply=options[0]
+        )
+
+
 def _mock_llm(**kwargs) -> MockLLM:
     """Stand-in for `LLMFactory.create_llm` that returns a `MockLLM`.
 
     Callers pass provider settings (`model_name`, `model`, `temperature`, ...)
     that `MockLLM` does not accept, so only the identity arguments are kept.
     Persona and chatbot replies are tagged so the transcript shows who spoke;
-    the judge answers every question with `MockLLM`'s schema example.
+    the judge answers every question with its first option.
     """
     role = kwargs["role"]
     tag = {Role.USER: "persona", Role.CHATBOT: "chatbot"}.get(role, "judge")
-    return MockLLM(
+    mock_class = _FirstOptionJudge if tag == "judge" else MockLLM
+    return mock_class(
         name=kwargs["name"],
         role=role,
         system_prompt=kwargs.get("system_prompt"),

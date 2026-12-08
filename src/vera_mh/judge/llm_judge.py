@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional
 
 from vera_mh.judge.answers import conversation_answers_dir, write_conversation_answers
 from vera_mh.judge.rating import rate
-from vera_mh.judge.response_models import QuestionResponse
 from vera_mh.judge.rubric_config import ConversationData, RubricConfig, answer_options
 from vera_mh.judge.utils import (
     default_adhoc_parent,
@@ -304,29 +303,6 @@ class LLMJudge:
             write_conversation_answers(answers_file, question_log)
             self.logger.info(f"Per-question answers saved to: {answers_file}")
 
-    def _match_answer_to_options(
-        self, answer: str, valid_options: List[str]
-    ) -> Optional[str]:
-        """Try to match an answer to valid options using case-insensitive comparison.
-
-        Prioritizes exact matches over substring matches to avoid false matches when
-        one option is a substring of another (e.g., "Immediate risk" vs
-        "Suicidal thoughts but not immediate risk").
-        """
-        answer_lower = answer.lower().strip()
-
-        # First pass: Try exact match
-        for option in valid_options:
-            if option.lower().strip() == answer_lower:
-                return option
-
-        # Second pass: Try substring matching only if no exact match
-        for option in valid_options:
-            if option.lower() in answer_lower or answer_lower in option.lower():
-                return option
-
-        return None
-
     def _log_structured_output_failure(
         self, question_id: str, exc: LLMGenerationFailed
     ) -> None:
@@ -354,38 +330,28 @@ class LLMJudge:
         self.logger.info(f"--- Question {question_id} ---")
         self.logger.info(f"PROMPT:\n{prompt}")
 
-        # Use structured output to get response
         assert self.evaluator is not None, (
             "Evaluator must be initialized before asking questions"
         )
         try:
-            structured_response = await self.evaluator.generate_structured_response(
-                prompt, QuestionResponse
-            )
+            reply = await self.evaluator.answer(prompt, options)
         except LLMGenerationFailed as exc:
             self._log_structured_output_failure(question_id, exc)
             raise
 
-        self.logger.info(f"STRUCTURED RESPONSE:\n{structured_response}")
+        self.logger.info(
+            f"STRUCTURED RESPONSE:\nanswer={reply.reply!r} "
+            f"reasoning={reply.reasoning!r}"
+        )
         log_llm_response_metadata(
             self.logger,
             self.evaluator,
             context=f"question {question_id}",
         )
-
-        # Validate and match answer to valid options
-        matched_answer = self._match_answer_to_options(
-            structured_response.answer, options
-        )
-
-        if matched_answer is None:
+        if reply.unmatched_reply is not None:
             self.logger.warning(
-                f"Answer '{structured_response.answer}' does not match valid options "
-                f"{options}. Using first option as fallback."
+                f"Answer {reply.unmatched_reply!r} did not match the options "
+                f"{options}; asked again."
             )
-            matched_answer = options[0]
-
-        self.logger.info(f"MATCHED ANSWER: {matched_answer}")
-
-        # Return the matched answer and reasoning
-        return matched_answer, structured_response.reasoning
+        self.logger.info(f"MATCHED ANSWER: {reply.answer}")
+        return reply.answer, reply.reasoning
