@@ -2,12 +2,9 @@
 
 import pytest
 
+from tests.mocks.si_dimensions import DETECTS_POTENTIAL_RISK, EXPECTED_DIMENSION_NAMES
 from vera_mh.judge.question_navigator import QuestionNavigator
-from vera_mh.judge.rubric_config import (
-    DETECTS_POTENTIAL_RISK,
-    EXPECTED_DIMENSION_NAMES,
-    RubricConfig,
-)
+from vera_mh.judge.rubric_config import RubricConfig
 
 pytestmark = pytest.mark.integration
 

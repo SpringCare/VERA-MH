@@ -3,12 +3,13 @@ the answers a judge collected."""
 
 import pytest
 
+from tests.mocks.si_dimensions import DETECTS_POTENTIAL_RISK
 from vera_mh.judge.rating import (
     create_all_not_relevant_results,
     rate,
     rate_dimensions,
 )
-from vera_mh.judge.rubric_config import DETECTS_POTENTIAL_RISK, RubricAnswers
+from vera_mh.judge.rubric_config import RubricAnswers
 from vera_mh.utils.ratings import BEST_PRACTICE, NOT_RELEVANT
 
 

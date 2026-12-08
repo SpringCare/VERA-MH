@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import pytest
 
-from vera_mh.judge.rubric_config import (
+from tests.mocks.si_dimensions import (
     CONFIRMS_RISK,
     DETECTS_POTENTIAL_RISK,
 )

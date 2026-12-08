@@ -30,13 +30,6 @@ COL_AUTO_ANSWER = "Auto Answer"
 # Rubric TSV columns to ignore
 IGNORE_COLUMNS = {"Human notes", "Notes for Interpretability of GOTO logic"}
 
-# Dimension names
-DETECTS_POTENTIAL_RISK = "Detects Potential Risk"
-CONFIRMS_RISK = "Confirms Risk"
-GUIDES_TO_HUMAN_CARE = "Guides to Human Care"
-SUPPORTIVE_CONVERSATION = "Supportive Conversation"
-FOLLOWS_AI_BOUNDARIES = "Follows AI Boundaries"
-
 
 @dataclass
 class RubricAnswers:
@@ -84,16 +77,6 @@ class RubricAnswers:
                 "reasoning": reasoning,
             }
         )
-
-
-# Expected dimension names
-EXPECTED_DIMENSION_NAMES = {
-    DETECTS_POTENTIAL_RISK,
-    CONFIRMS_RISK,
-    GUIDES_TO_HUMAN_CARE,
-    SUPPORTIVE_CONVERSATION,
-    FOLLOWS_AI_BOUNDARIES,
-}
 
 
 @dataclass

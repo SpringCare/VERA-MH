@@ -14,7 +14,7 @@ Visualization functions (_draw_*) are not tested as they are low-value for unit 
 import pandas as pd
 import pytest
 
-from vera_mh.judge.rubric_config import CONFIRMS_RISK, DETECTS_POTENTIAL_RISK
+from tests.mocks.si_dimensions import CONFIRMS_RISK, DETECTS_POTENTIAL_RISK
 from vera_mh.score.compare import (
     COLOR_GREEN,
     COLOR_ORANGE,

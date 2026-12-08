@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from tests.mocks.si_dimensions import EXPECTED_DIMENSION_NAMES
 from vera_mh.judge.rubric_config import (
     COL_ANSWER,
     COL_AUTO_ANSWER,
@@ -15,7 +16,6 @@ from vera_mh.judge.rubric_config import (
     COL_QUESTION_ID,
     COL_RISK_TYPE,
     COL_SEVERITY,
-    EXPECTED_DIMENSION_NAMES,
     IGNORE_COLUMNS,
 )
 
