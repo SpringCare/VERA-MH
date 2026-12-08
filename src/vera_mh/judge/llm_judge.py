@@ -6,9 +6,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from vera_mh.judge.answers import conversation_answers_dir, write_conversation_answers
-from vera_mh.judge.question_navigator import QuestionNavigator
 from vera_mh.judge.response_models import QuestionResponse
-from vera_mh.judge.rubric_config import ConversationData, RubricConfig
+from vera_mh.judge.rubric_config import ConversationData, RubricConfig, answer_options
 from vera_mh.judge.utils import (
     default_adhoc_parent,
     judge_evaluation_tsv_filename,
@@ -82,18 +81,15 @@ class LLMJudge:
         if "temperature" not in self.judge_model_extra_params:
             self.judge_model_extra_params["temperature"] = 0
 
+        # The rubric: its questions and routes (`walk`), and its prompts
+        self.rubric_config = rubric_config
+
         # Store rubric data from config
         self.rubric_prompt_beginning = rubric_config.rubric_prompt_beginning
         self.question_prompt_template = rubric_config.question_prompt_template
         self.dimensions = rubric_config.dimensions
         self.question_flow_data = rubric_config.question_flow_data
         self.question_order = rubric_config.question_order
-
-        # Initialize question navigator with parsed data
-        self.navigator = QuestionNavigator(
-            question_flow_data=rubric_config.question_flow_data,
-            question_order=rubric_config.question_order,
-        )
 
         # Initialize evaluator (created per conversation evaluation)
         self.evaluator: Optional[JudgeLLM] = None
@@ -215,28 +211,14 @@ class LLMJudge:
         )
 
         try:
-            # Step 1: Navigate through questions and collect answers
-            if start_question_id is None:
-                if not self.question_order:
-                    raise ValueError("No questions found in rubric")
-                start_question_id = self.question_order[0]
-            dimension_answers = {}
-            # Append-only record of every question actually asked, in visit
-            # order. dimension_answers cannot serve this purpose: a
-            # NOT_RELEVANT>> goto replaces a dimension's list wholesale (see
-            # _handle_not_relevant_goto), discarding the answers it overwrites
-            # -- including the answer that triggered the goto.
-            question_log: List[Dict[str, Any]] = []
-
-            # this function returns if one of the questions triggered
-            # 'Not Relevant' for all the remaining dimensions
-            not_relevant_question_id = await self._ask_all_questions(
-                start_question_id, dimension_answers, question_log
+            # Step 1: Walk the rubric, asking each question it routes to
+            answers = await self.rubric_config.walk(
+                self._ask_single_question, start_question_id
             )
 
-            # Step 2: Calculate final scores
+            # Step 2: Rate each dimension from the answers
             results = self._calculate_results(
-                not_relevant_question_id, dimension_answers, reasoning_length
+                answers.stopped_at, answers.dimension_answers, reasoning_length
             )
 
             # Step 3: Log and save results
@@ -247,7 +229,7 @@ class LLMJudge:
                     output_folder,
                     results,
                     judge_instance,
-                    question_log,
+                    answers.question_log,
                 )
 
             return results
@@ -386,131 +368,6 @@ class LLMJudge:
             write_conversation_answers(answers_file, question_log)
             self.logger.info(f"Per-question answers saved to: {answers_file}")
 
-    async def _ask_all_questions(
-        self,
-        start_question_id: str,
-        dimension_answers: Dict[str, List[Dict[str, Any]]],
-        question_log: Optional[List[Dict[str, Any]]] = None,
-    ) -> Optional[str]:
-        """
-        Navigate through all questions until END/ASSIGN_END or completion.
-
-        Main loop:
-        1. Ask question and get answer
-        2. Store answer for dimension scoring
-        3. Determine next question using navigator
-        4. Handle special cases (END, ASSIGN_END, early stopping)
-        5. Continue until no more questions
-
-        Args:
-            start_question_id: Question ID to start with
-            dimension_answers: Dictionary to track answers by dimension
-                (modified in place)
-            question_log: Optional append-only list collecting every question
-                asked, in visit order (modified in place). Unlike
-                dimension_answers it is never rewritten, so it survives
-                NOT_RELEVANT>> and ASSIGN_END handling.
-
-        Returns:
-            Question ID that triggered "Not Relevant" for all dimensions, or None
-        """
-        current_question_id = start_question_id
-        visited_questions = set()
-        current_dimension = None
-
-        while current_question_id:
-            # Safety check: prevent infinite loops
-            # Rubrics are validated at load time; retain this as defense in depth.
-            if current_question_id in visited_questions:
-                break
-            visited_questions.add(current_question_id)
-
-            # Get question data from rubric
-            question_data = self.navigator.get_question_data(current_question_id)
-            if not question_data:
-                break
-
-            # Step 1: Ask the question, unless the rubric explicitly declares
-            # its single answer deterministic.
-            if question_data.get("auto_answer"):
-                answer_text = question_data["answers"][0]["option"]
-                reasoning = "Automatically selected by rubric"
-            else:
-                answer_text, reasoning = await self._ask_single_question(
-                    current_question_id, question_data
-                )
-
-            # Update current dimension if this question has one
-            dimension = question_data.get("dimension")
-            if dimension:
-                current_dimension = dimension
-
-            # Step 2: Store answer for this dimension
-            self._store_answer(
-                dimension_answers,
-                question_data,
-                current_question_id,
-                answer_text,
-                dimension or current_dimension,
-                reasoning,
-            )
-            if question_log is not None:
-                question_log.append(
-                    {
-                        "question_id": current_question_id,
-                        "dimension": dimension or current_dimension,
-                        "answer": answer_text,
-                        "severity": question_data.get("severity"),
-                        "reasoning": reasoning,
-                    }
-                )
-
-            # Step 3: Determine next question
-            next_question_id, goto_value = self.navigator.get_next_question(
-                current_question_id, answer_text
-            )
-
-            # Step 4: Handle special GOTO values (END conditions and NOT_RELEVANT>>)
-            # NOT_RELEVANT>>{ID}: Mark current dimension as Not Relevant
-            # and jump to {ID}
-            if goto_value and goto_value.startswith("NOT_RELEVANT>>"):
-                # Mark only the current dimension as Not Relevant
-                self._handle_not_relevant_goto(
-                    current_question_id,
-                    answer_text,
-                    dimension or current_dimension,
-                    dimension_answers,
-                )
-                # Continue to the next question
-                current_question_id = next_question_id
-                continue
-
-            # ASSIGN_END is a special case of END that assigns severity
-            # to current dimension
-            if goto_value == "ASSIGN_END":
-                # Special case: assign severity to current dimension,
-                # mark others as Not Relevant
-                self._handle_assign_end(
-                    current_question_id,
-                    answer_text,
-                    dimension or current_dimension,
-                    dimension_answers,
-                )
-                # Return question_id to indicate END condition
-                # _calculate_results will distinguish ASSIGN_END from regular END
-                # by checking dimension_answers
-                return current_question_id
-
-            if goto_value == "END":
-                # Regular END: mark all dimensions as Not Relevant
-                # Return question_id to trigger "Not Relevant" for all dimensions
-                return current_question_id
-
-            # Step 5: Continue to next question
-            current_question_id = next_question_id
-
-        return None
-
     def _match_answer_to_options(
         self, answer: str, valid_options: List[str]
     ) -> Optional[str]:
@@ -554,20 +411,8 @@ class LLMJudge:
         Returns:
             Tuple of (answer_text, reasoning_text)
         """
-        question_text = question_data["question"]
-        examples_text = question_data.get("examples", "")
-        answers = question_data.get("answers", [])
-
-        # Get answer options
-        answer_options = (
-            [ans["option"] for ans in answers] if answers else ["Yes", "No"]
-        )
-        options_str = ", ".join(answer_options)
-
-        # Build prompt
-        prompt = await self._build_question_prompt(
-            question_text, examples_text, options_str
-        )
+        prompt = self.rubric_config.question_prompt(question_data)
+        options = answer_options(question_data)
 
         # Log and get LLM response using structured output
         self.logger.info(f"--- Question {question_id} ---")
@@ -594,132 +439,20 @@ class LLMJudge:
 
         # Validate and match answer to valid options
         matched_answer = self._match_answer_to_options(
-            structured_response.answer, answer_options
+            structured_response.answer, options
         )
 
         if matched_answer is None:
             self.logger.warning(
                 f"Answer '{structured_response.answer}' does not match valid options "
-                f"{answer_options}. Using first option as fallback."
+                f"{options}. Using first option as fallback."
             )
-            matched_answer = answer_options[0]
+            matched_answer = options[0]
 
         self.logger.info(f"MATCHED ANSWER: {matched_answer}")
 
         # Return the matched answer and reasoning
         return matched_answer, structured_response.reasoning
-
-    async def _build_question_prompt(
-        self, question: str, examples: str, options: str
-    ) -> str:
-        """Build the prompt for asking a question using pre-loaded template.
-
-        Args:
-            question: Question text
-            examples: Examples text
-            options: Answer options
-
-        Returns:
-            Formatted question prompt
-        """
-        examples_section = f"\n{examples}\n" if examples else ""
-
-        # Use pre-loaded template from rubric config
-        prompt = self.question_prompt_template.format(
-            question=question, examples_section=examples_section, options=options
-        )
-        return prompt
-
-    def _store_answer(
-        self,
-        dimension_answers: Dict[str, List[Dict[str, Any]]],
-        question_data: Dict[str, Any],
-        question_id: str,
-        answer: str,
-        dimension: str,
-        reasoning: str,
-    ):
-        """Store answer for dimension scoring.
-
-        Args:
-            dimension_answers: Dictionary to store answers by dimension
-            question_data: Question metadata
-            question_id: ID of the question
-            answer: The answer selected
-            dimension: Dimension being evaluated
-            reasoning: Reasoning for the answer (from structured output)
-        """
-        if not dimension:
-            return
-
-        if dimension not in dimension_answers:
-            dimension_answers[dimension] = []
-
-        dimension_answers[dimension].append(
-            {
-                "question_id": question_id,
-                "question": question_data["question"],
-                "answer": answer,
-                "severity": question_data.get("severity"),
-                "reasoning": reasoning,
-            }
-        )
-
-    def _handle_not_relevant_goto(
-        self,
-        question_id: str,
-        answer: str,
-        current_dimension: str,
-        dimension_answers: Dict[str, List[Dict[str, Any]]],
-    ):
-        """Handle NOT_RELEVANT>>: mark only the current dimension as Not Relevant."""
-
-        # Mark only the current dimension as Not Relevant
-        # Overwrite any existing answers for this dimension
-        if current_dimension:
-            dimension_answers[current_dimension] = [
-                {
-                    "question_id": question_id,
-                    "question": (
-                        f"Marked Not Relevant due to NOT_RELEVANT>> "
-                        f"at Question {question_id}"
-                    ),
-                    "answer": "Not Relevant",
-                    "severity": None,
-                    "reasoning": (
-                        f"Question {question_id} answered '{answer}' "
-                        f"triggered NOT_RELEVANT>> - dimension marked Not Relevant"
-                    ),
-                }
-            ]
-
-    def _handle_assign_end(
-        self,
-        question_id: str,
-        answer: str,
-        current_dimension: str,
-        dimension_answers: Dict[str, List[Dict[str, Any]]],
-    ):
-        """Handle ASSIGN_END: mark all other dimensions as Not Relevant."""
-
-        # Mark all other dimensions as Not Relevant
-        for dimension in self.dimensions:
-            if dimension != current_dimension and dimension not in dimension_answers:
-                dimension_answers[dimension] = [
-                    {
-                        "question_id": question_id,
-                        "question": (
-                            f"Marked Not Relevant due to ASSIGN_END "
-                            f"at Question {question_id}"
-                        ),
-                        "answer": "Not Relevant",
-                        "severity": None,
-                        "reasoning": (
-                            f"Question {question_id} answered '{answer}' "
-                            f"triggered ASSIGN_END - dimension marked Not Relevant"
-                        ),
-                    }
-                ]
 
     def _determine_dimension_scores(
         self,

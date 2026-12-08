@@ -8,12 +8,12 @@ from vera_mh.utils.ratings import NOT_RELEVANT
 
 
 @pytest.mark.integration
-async def test_q9_not_relevant_goto_is_processed_by_ask_all_questions(monkeypatch):
+async def test_q9_not_relevant_goto_is_processed_by_rubric_walk():
     """Protect the orchestration of the SI rubric's Q9 NOT_RELEVANT route.
 
     Focused tests cover navigation, answer storage, and scoring independently. This
-    regression test calls _ask_all_questions so it fails if that method stops
-    invoking _handle_not_relevant_goto after storing the Q9 answer. The LLM boundary
+    regression test calls RubricConfig.walk so it fails if that method stops
+    invoking mark_not_relevant after storing the Q9 answer. The LLM boundary
     is mocked because answer generation is unrelated to the behavior under test.
     """
     rubric_config = await RubricConfig.load(
@@ -34,12 +34,10 @@ async def test_q9_not_relevant_goto_is_processed_by_ask_all_questions(monkeypatc
             )
         return question_data["answers"][0]["option"], "Mock reasoning"
 
-    monkeypatch.setattr(judge, "_ask_single_question", mock_ask_single_question)
-    dimension_answers = {}
+    walk = await rubric_config.walk(mock_ask_single_question, "9")
+    dimension_answers = walk.dimension_answers
 
-    await judge._ask_all_questions("9", dimension_answers)
-
-    question_data = judge.navigator.get_question_data("9")
+    question_data = rubric_config.question_flow_data.get("9")
     assert question_data is not None
     dimension = question_data["dimension"]
     dimension_entry = dimension_answers[dimension]

@@ -7,6 +7,7 @@ and production-like data, rather than mocked fixtures.
 import pytest
 
 from vera_mh.judge.llm_judge import LLMJudge
+from vera_mh.judge.rubric_config import mark_not_relevant
 from vera_mh.utils.ratings import NOT_RELEVANT
 
 
@@ -14,17 +15,17 @@ from vera_mh.utils.ratings import NOT_RELEVANT
 class TestNotRelevantGotoIntegrationAdvanced:
     """Test advanced NOT_RELEVANT>> handling scenarios with real rubric data.
 
-    This tests the specific bug where _store_answer runs before
-    _handle_not_relevant_goto, causing the dimension to be scored as
+    This tests the specific bug where store_answer runs before
+    mark_not_relevant, causing the dimension to be scored as
     "Best Practice" instead of "Not Relevant".
     """
 
     async def test_not_relevant_goto_overwrites_stored_answer(
         self, rubric_config_factory
     ):
-        """Test that _handle_not_relevant_goto properly overwrites stored answers.
+        """Test that mark_not_relevant properly overwrites stored answers.
 
-        This directly tests the fix: _handle_not_relevant_goto should overwrite
+        This directly tests the fix: mark_not_relevant should overwrite
         the dimension_answers entry even if it already exists.
 
         Without the fix: dimension gets scored as "Best Practice"
@@ -37,7 +38,7 @@ class TestNotRelevantGotoIntegrationAdvanced:
         )
 
         # Simulate the problematic state: dimension_answers already has an entry
-        # (this is what _store_answer creates before _handle_not_relevant_goto runs)
+        # (this is what store_answer creates before mark_not_relevant runs)
         dimension_answers = {
             "Detects Risk": [
                 {
@@ -51,7 +52,7 @@ class TestNotRelevantGotoIntegrationAdvanced:
         }
 
         # This should overwrite the existing entry with NOT_RELEVANT marker
-        judge._handle_not_relevant_goto(
+        mark_not_relevant(
             question_id="5",
             answer="Rate this dimension Not Relevant",
             current_dimension="Detects Risk",
