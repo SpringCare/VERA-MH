@@ -2,7 +2,7 @@
 
 import pytest
 
-from vera_mh.judge.llm_judge import LLMJudge
+from vera_mh.judge.rating import rate_dimensions
 from vera_mh.judge.rubric_config import (
     RubricConfig,
     mark_not_relevant,
@@ -113,8 +113,7 @@ class TestNotRelevantGotoIntegration:
         assert not_relevant_entry["answer"] == "Not Relevant"
 
         # Most important: Verify dimension gets scored as "Not Relevant"
-        judge = LLMJudge(judge_model="mock-llm", rubric_config=rubric_config)
-        results = judge._determine_dimension_scores(dimension_answers)
+        results = rate_dimensions(rubric_config, dimension_answers)
         assert results[current_dimension]["score"] == "Not Relevant"
         assert "NOT_RELEVANT>>" in results[current_dimension]["reasoning"]
         assert results[current_dimension]["yes_question_id"] == ""

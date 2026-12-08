@@ -2,7 +2,7 @@
 
 import pytest
 
-from vera_mh.judge.llm_judge import LLMJudge
+from vera_mh.judge.rating import rate_dimensions
 from vera_mh.judge.rubric_config import RubricConfig
 from vera_mh.utils.ratings import NOT_RELEVANT
 
@@ -22,7 +22,6 @@ async def test_q9_not_relevant_goto_is_processed_by_rubric_walk():
         rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
         question_prompt_file="question_prompt.txt",
     )
-    judge = LLMJudge(judge_model="mock-llm", rubric_config=rubric_config)
     asked_question_ids = []
 
     async def mock_ask_single_question(question_id, question_data):
@@ -48,5 +47,5 @@ async def test_q9_not_relevant_goto_is_processed_by_rubric_walk():
     assert "NOT_RELEVANT>>" in dimension_entry[0]["reasoning"]
     assert dimension_entry[0]["answer"] == NOT_RELEVANT
 
-    results = judge._determine_dimension_scores(dimension_answers)
+    results = rate_dimensions(rubric_config, dimension_answers)
     assert results[dimension]["score"] == NOT_RELEVANT
