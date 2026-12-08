@@ -98,12 +98,11 @@ A judge-capable client asks each rubric question with `JudgeLLM.answer`, which m
 async def answer(self, prompt: str, options: List[str]) -> QuestionAnswer:
     response = await self.generate_structured_response(prompt, QuestionResponse)
     matched = match_answer_to_options(response.answer, options)
-    return QuestionAnswer(
-        answer=matched if matched is not None else options[0],  # first option as fallback
-        reasoning=response.reasoning,
-        reply=response.answer,
-        matched=matched is not None,
-    )
+    if matched is None:
+        # Ask once more, naming the options; a second miss raises
+        # LLMGenerationFailed instead of guessing an option.
+        ...
+    return QuestionAnswer(answer=matched, reasoning=response.reasoning, reply=response.answer)
 ```
 
 ## Benefits
@@ -208,7 +207,7 @@ except ValueError as e:
 **Solution**: Check that your LLM provider supports structured output. Claude, OpenAI, Gemini, and Azure are recommended.
 
 ### Issue: Answer doesn't match valid options
-**Solution**: The judge includes fallback logic that matches answers case-insensitively. If matching fails, it logs a warning and uses the first valid option.
+**Solution**: `JudgeLLM.answer` matches answers case-insensitively, preferring an exact match to a substring. If the reply matches no option, it asks once more, naming the options; if that reply misses too, it raises `LLMGenerationFailed` rather than guess an option.
 
 ### Issue: NotImplementedError
 **Solution**: Your LLM provider doesn't support structured output. Use Claude, OpenAI, Gemini, or Azure for judge evaluation.

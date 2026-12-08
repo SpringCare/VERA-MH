@@ -348,10 +348,10 @@ class LLMJudge:
             self.evaluator,
             context=f"question {question_id}",
         )
-        if not reply.matched:
+        if reply.unmatched_reply is not None:
             self.logger.warning(
-                f"Answer '{reply.reply}' does not match valid options "
-                f"{options}. Using first option as fallback."
+                f"Answer {reply.unmatched_reply!r} did not match the options "
+                f"{options}; asked again."
             )
         self.logger.info(f"MATCHED ANSWER: {reply.answer}")
         return reply.answer, reply.reasoning

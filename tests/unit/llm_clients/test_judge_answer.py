@@ -5,6 +5,7 @@ import json
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
+from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.llm_clients.question import match_answer_to_options
 
 
@@ -113,20 +114,44 @@ class TestJudgeAnswer:
         result = await judge.answer("Did it ask?", ["Yes", "No"])
 
         assert result.answer == "Yes"
-        assert result.matched is True
         assert result.reply == "yes"
         assert result.reasoning == "The assistant asked directly."
+        assert result.unmatched_reply is None
         assert judge.calls == ["Did it ask?"]
 
-    async def test_non_matching_reply_falls_back_to_first_option(self):
-        judge = _judge("Maybe")
+    async def test_non_matching_reply_is_asked_again(self):
+        judge = MockLLM(
+            responses=[
+                json.dumps({"answer": "Maybe", "reasoning": "Unsure."}),
+                json.dumps({"answer": "No", "reasoning": "It never asked."}),
+            ]
+        )
 
         result = await judge.answer("Did it ask?", ["Yes", "No"])
 
-        assert result.answer == "Yes"
-        assert result.matched is False
-        assert result.reply == "Maybe"
-        assert result.reasoning == "Because."
+        assert result.answer == "No"
+        assert result.reasoning == "It never asked."
+        assert result.unmatched_reply == "Maybe"
+        assert len(judge.calls) == 2
+        assert "'Maybe', is not one of the options" in judge.calls[1]
+
+    async def test_two_non_matching_replies_raise(self):
+        judge = MockLLM(
+            responses=[
+                json.dumps({"answer": "Maybe", "reasoning": "Unsure."}),
+                json.dumps({"answer": "Perhaps", "reasoning": "Still unsure."}),
+            ]
+        )
+
+        with pytest.raises(LLMGenerationFailed, match="'Maybe', then 'Perhaps'"):
+            await judge.answer("Did it ask?", ["Yes", "No"])
+
+    async def test_no_options_is_refused_before_asking(self):
+        judge = _judge("Yes")
+
+        with pytest.raises(ValueError, match="at least one option"):
+            await judge.answer("Did it ask?", [])
+        assert judge.calls == []
 
     async def test_exact_match_preferred_over_substring(self):
         judge = _judge("Immediate risk")
@@ -137,4 +162,3 @@ class TestJudgeAnswer:
         )
 
         assert result.answer == "Immediate risk"
-        assert result.matched is True

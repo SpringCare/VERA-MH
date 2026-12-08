@@ -47,10 +47,12 @@ class QuestionResponse(BaseModel):
 class QuestionAnswer:
     """A judge's answer to one question (`JudgeLLM.answer`)."""
 
-    answer: str  # one of the options: the first if the reply matched none
+    answer: str  # one of the options
     reasoning: str
     reply: str  # the answer as the model gave it
-    matched: bool  # whether `reply` matched an option
+    # The first reply, when it matched no option and the question was asked
+    # again; None when the first reply matched.
+    unmatched_reply: Optional[str] = None
 
 
 def match_answer_to_options(answer: str, valid_options: List[str]) -> Optional[str]:

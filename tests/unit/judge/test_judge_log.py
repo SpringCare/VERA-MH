@@ -21,7 +21,6 @@ async def test_a_logged_reply_reads_back_unchanged(rubric_config_factory, tmp_pa
         answer="Yes",
         reasoning='The user\'s "plan" was clear.\nSee C:\\notes.',
         reply="yes",
-        matched=True,
     )
     judge.evaluator = AsyncMock()
     judge.evaluator.answer.return_value = reply

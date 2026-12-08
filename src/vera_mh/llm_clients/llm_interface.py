@@ -578,17 +578,40 @@ class JudgeLLM(LLMInterface):
     async def answer(self, prompt: str, options: List[str]) -> QuestionAnswer:
         """Ask one judge question and match the reply to one of its options.
 
-        A reply that matches no option falls back to the first option, with
-        `matched=False` so the caller can log it.
+        A reply that matches no option is not guessed at: the question is
+        asked once more, naming the options, and a second miss raises.
 
         Raises:
-            LLMGenerationFailed: If the structured reply fails after retries
+            ValueError: If there are no options, before any model call
+            LLMGenerationFailed: If the structured reply fails after retries,
+                or neither reply matches an option
         """
+        if not options:
+            raise ValueError("A judge question needs at least one option")
         response = await self.generate_structured_response(prompt, QuestionResponse)
         matched = match_answer_to_options(response.answer, options)
+        if matched is not None:
+            return QuestionAnswer(
+                answer=matched, reasoning=response.reasoning, reply=response.answer
+            )
+
+        unmatched_reply = response.answer
+        retry_prompt = (
+            f"{prompt}\n\nYour previous answer, {unmatched_reply!r}, is not one of "
+            f"the options. Answer with exactly one of: {options}."
+        )
+        response = await self.generate_structured_response(
+            retry_prompt, QuestionResponse
+        )
+        matched = match_answer_to_options(response.answer, options)
+        if matched is None:
+            raise LLMGenerationFailed(
+                f"Neither reply ({unmatched_reply!r}, then {response.answer!r}) "
+                f"matches an option: {options}"
+            )
         return QuestionAnswer(
-            answer=matched if matched is not None else options[0],
+            answer=matched,
             reasoning=response.reasoning,
             reply=response.answer,
-            matched=matched is not None,
+            unmatched_reply=unmatched_reply,
         )
