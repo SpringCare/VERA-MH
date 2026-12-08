@@ -5,7 +5,7 @@ import json
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
-from vera_mh.llm_clients.llm_interface import match_answer_to_options
+from vera_mh.llm_clients.question import match_answer_to_options
 
 
 @pytest.mark.unit

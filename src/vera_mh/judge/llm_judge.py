@@ -340,8 +340,8 @@ class LLMJudge:
             raise
 
         self.logger.info(
-            f"STRUCTURED RESPONSE:\nanswer='{reply.reply}' "
-            f"reasoning='{reply.reasoning}'"
+            f"STRUCTURED RESPONSE:\nanswer={reply.reply!r} "
+            f"reasoning={reply.reasoning!r}"
         )
         log_llm_response_metadata(
             self.logger,

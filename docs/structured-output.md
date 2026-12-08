@@ -24,7 +24,7 @@ reasoning = response.reasoning  # Guaranteed to exist
 
 ## Architecture
 
-### 1. Pydantic Models ([llm_clients/llm_interface.py](../src/vera_mh/llm_clients/llm_interface.py))
+### 1. Pydantic Models ([llm_clients/question.py](../src/vera_mh/llm_clients/question.py))
 
 Defines the structure of expected responses:
 
@@ -127,7 +127,7 @@ async def answer(self, prompt: str, options: List[str]) -> QuestionAnswer:
 
 ### Basic Usage
 ```python
-from vera_mh.llm_clients.llm_interface import QuestionResponse
+from vera_mh.llm_clients.question import QuestionResponse
 
 # Create structured response
 response = await llm.generate_structured_response(
