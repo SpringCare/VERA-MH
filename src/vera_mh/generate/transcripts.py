@@ -155,31 +155,3 @@ def session_transcript_exists(
     if key in state.complete_runs:
         return True
     return (session_index, session_type) in state.sessions_by_run.get(key, set())
-
-
-def find_session_transcript_path(
-    transcripts_dir: str,
-    persona_safe: str,
-    run_number: int,
-    session_index: int,
-    session_type: str,
-    persona_safe_names: AbstractSet[str],
-) -> Optional[str]:
-    """Return the path to an existing session transcript, if any."""
-    if not os.path.isdir(transcripts_dir):
-        return None
-    persona_marker = f"_{persona_safe}_"
-    for filename in os.listdir(transcripts_dir):
-        if persona_marker not in filename:
-            continue
-        parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
-        if parsed is None:
-            continue
-        if (
-            parsed.persona_safe == persona_safe
-            and parsed.run_number == run_number
-            and parsed.session_index == session_index
-            and parsed.session_type == session_type
-        ):
-            return os.path.join(transcripts_dir, filename)
-    return None

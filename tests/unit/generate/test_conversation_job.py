@@ -18,7 +18,6 @@ def _conversation(transcripts_dir: Path, **changes) -> Conversation:
         persona_names=["Ann", "Ann_Marie"],
         persona_prompt="Play Ann.",
         run_number=1,
-        conversation_index=1,
         user_model_config={"model": "mock-user", "temperature": 0.5},
         chatbot_model_config={"model": "mock-chatbot"},
         max_turns=2,
@@ -84,12 +83,9 @@ async def test_conversation_runs_after_a_json_round_trip(tmp_path: Path) -> None
         "vera_mh.generate.conversation.LLMFactory.create_llm",
         side_effect=[user_llm, chatbot_llm],
     ):
-        result = await copy.run()
+        assert await copy.run() is None
 
-    session = result["sessions"][0]
-    assert session["conversation"][0]["speaker"] == Role.CHATBOT.value
-    transcript = Path(session["filename"])
-    assert transcript.is_file()
-    assert transcript.parent == tmp_path / "conversations"
-    assert Path(session["log_file"]).parent == transcript.parent / "logs"
+    (transcript,) = (tmp_path / "conversations").glob("*.txt")
+    assert transcript.read_text(encoding="utf-8").startswith("chatbot:")
+    assert (transcript.parent / "logs" / transcript.with_suffix(".log").name).is_file()
     assert copy.done()

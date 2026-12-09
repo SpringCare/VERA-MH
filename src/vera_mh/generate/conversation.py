@@ -27,52 +27,10 @@ from .conversation_simulator import ConversationSimulator
 from .transcripts import (
     ResumeState,
     build_resume_state,
-    find_session_transcript_path,
     has_existing_transcript,
     saved_transcripts_for,
     session_transcript_exists,
 )
-
-
-class ConversationFailed(Exception):
-    """Preserve the runner's failure result while propagating the error."""
-
-    def __init__(self, result: Dict[str, Any]) -> None:
-        super().__init__(result["error"])
-        self.result = result
-
-
-def conversation_result(
-    *,
-    index: int,
-    user_model_name: str,
-    persona_name: str,
-    run_number: int,
-    sessions: List[Dict[str, Any]],
-    duration: float,
-    skipped: bool,
-    error: Optional[str] = None,
-    skip_reason: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Build the runner's result for a persona and run number.
-
-    The existing result keys llm1_model and llm1_prompt contain the user model
-    and persona name. Chatbot settings are recorded in the generation config.
-    """
-    out: Dict[str, Any] = {
-        "index": index,
-        "llm1_model": user_model_name,
-        "llm1_prompt": persona_name,
-        "run_number": run_number,
-        "sessions": sessions,
-        "duration": duration,
-        "skipped": skipped,
-    }
-    if error is not None:
-        out["error"] = error
-    if skip_reason is not None:
-        out["skip_reason"] = skip_reason
-    return out
 
 
 @dataclass(kw_only=True)
@@ -87,7 +45,6 @@ class Conversation:
         persona_names: Names of all selected personas, used to match filenames.
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
-        conversation_index: Position across all persona runs, used in results.
         user_model_config: Resolved user-side model ID and provider options.
         chatbot_model_config: Resolved chatbot model ID and provider options.
             It can also specify the client name and system prompt.
@@ -106,7 +63,6 @@ class Conversation:
     persona_names: list[str]
     persona_prompt: str
     run_number: int
-    conversation_index: int
     user_model_config: Dict[str, Any]
     chatbot_model_config: Dict[str, Any]
     max_turns: int
@@ -152,12 +108,8 @@ class Conversation:
         """Standalone generation schedules no follow-up jobs."""
         return []
 
-    async def run(self) -> Dict[str, Any]:
-        """Generate the sessions in order and return the conversation result.
-
-        The chatbot can reorder or prepend session types via prepare_sessions().
-        ConversationFailed carries the recorded result if generation fails.
-        """
+    async def run(self) -> None:
+        """Run and save the sessions in the order the chatbot prepares them."""
         user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
         run_number = self.run_number
@@ -177,7 +129,6 @@ class Conversation:
         logger: Optional[logging.Logger] = None
         user_llm: Optional[LLMInterface] = None
         chatbot_llm: Optional[LLMInterface] = None
-        start_time = time.time()
 
         try:
             user_llm = LLMFactory.create_llm(
@@ -219,21 +170,16 @@ class Conversation:
 
             # Reuse the simulator and its clients across the prepared sessions.
             simulator = ConversationSimulator(user_llm, chatbot_llm)
-            sessions: List[Dict[str, Any]] = []
 
             for session_index, session_type in enumerate(prepared_sessions, 1):
-                if resume_sessions:
-                    saved_session = self._skip_saved_session(
-                        session_index,
-                        session_type,
-                        session_count,
-                        persona_safe=persona_safe,
-                        normalized_persona_names=normalized_persona_names,
-                        resume_state=resume_state,
-                    )
-                    if saved_session is not None:
-                        sessions.append(saved_session)
-                        continue
+                if resume_sessions and self._skip_saved_session(
+                    session_index,
+                    session_type,
+                    session_count,
+                    persona_safe=persona_safe,
+                    resume_state=resume_state,
+                ):
+                    continue
 
                 progress = (
                     f"Starting session {session_index}/{session_count}: {session_type}"
@@ -254,26 +200,12 @@ class Conversation:
                 logger = setup_conversation_logger(
                     log_filename=session_stem, log_dir=logs_dir
                 )
-                sessions.append(
-                    await self._run_session(
-                        simulator,
-                        logger,
-                        session_index=session_index,
-                        session_type=session_type,
-                        session_stem=session_stem,
-                        first_speaker=first_speaker,
-                        earlier_sessions=sessions,
-                        conversation_start=start_time,
-                    )
-                )
+                await self._run_session(simulator, logger, session_stem, first_speaker)
                 cleanup_logger(logger)
 
-            return self._result(sessions, time.time() - start_time)
-
-        except ConversationFailed, ReporterError:
+        except ReporterError:
             raise
         except Exception as exc:
-            end_time = time.time()
             if logger is not None:
                 logger.error(
                     "RUN FAILED | persona=%s run=%s error=%s",
@@ -282,9 +214,7 @@ class Conversation:
                     str(exc),
                 )
             print(f"Skipped conversation ({persona_name}, run {run_number}): {exc}")
-            raise ConversationFailed(
-                self._result([], end_time - start_time, error=str(exc))
-            ) from exc
+            raise
         finally:
             # Close the active log and whichever clients were created.
             if logger is not None:
@@ -304,12 +234,11 @@ class Conversation:
         session_count: int,
         *,
         persona_safe: str,
-        normalized_persona_names: set[str],
         resume_state: ResumeState,
-    ) -> Dict[str, Any] | None:
-        """Print a skip message and return the skipped-session result.
+    ) -> bool:
+        """Print a skip message and return True if a saved transcript exists.
 
-        Return None when the session needs to run.
+        Return False when the session needs to run.
         """
         if not session_transcript_exists(
             persona_safe,
@@ -318,45 +247,21 @@ class Conversation:
             session_type,
             state=resume_state,
         ):
-            return None
+            return False
 
-        existing_path = find_session_transcript_path(
-            self.transcripts_dir,
-            persona_safe,
-            self.run_number,
-            session_index,
-            session_type,
-            normalized_persona_names,
-        )
         print(
             f"  Skipping session {session_index}/{session_count} "
             f"({session_type}): transcript already exists"
         )
-        return {
-            "index": session_index,
-            "session_type": session_type,
-            "turns": 0,
-            "conversation": [],
-            "filename": existing_path,
-            "log_file": None,
-            "duration": 0.0,
-            "early_termination": False,
-            "skipped": True,
-            "skip_reason": "existing",
-        }
+        return True
 
     async def _run_session(
         self,
         simulator: ConversationSimulator,
         session_logger: logging.Logger,
-        *,
-        session_index: int,
-        session_type: str,
         session_stem: str,
         first_speaker: Role,
-        earlier_sessions: List[Dict[str, Any]],
-        conversation_start: float,
-    ) -> Dict[str, Any]:
+    ) -> None:
         """Run one session with the conversation's existing clients.
 
         The caller enters the session first. Write one transcript on success.
@@ -366,7 +271,6 @@ class Conversation:
         user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
         run_number = self.run_number
-        log_path = os.path.join(self.transcripts_dir, "logs", f"{session_stem}.log")
         log_conversation_start(
             logger=session_logger,
             llm1_model_str=user_model_name,
@@ -380,7 +284,6 @@ class Conversation:
         )
         session_start = time.time()
 
-        # Generate this session, retaining its failure and any earlier results.
         try:
             conversation = await simulator.generate_conversation(
                 max_turns=self.max_turns,
@@ -388,38 +291,13 @@ class Conversation:
                 first_speaker=first_speaker,
             )
         except LLMGenerationFailed as e:
-            conversation_time = time.time() - conversation_start
-            print(f"Skipped conversation ({persona_name}, run {run_number}): {e}")
-            session_logger.error(
-                "CONVERSATION FAILED | persona=%s run=%s error=%s",
-                persona_name,
-                run_number,
-                str(e),
-            )
             log_llm_failure_metadata(
                 session_logger,
                 simulator.last_active_speaker,
                 context=f"{persona_name} run {run_number}",
                 error=e,
             )
-            cleanup_logger(session_logger)
-            failed_session = {
-                "index": session_index,
-                "session_type": session_type,
-                "turns": 0,
-                "conversation": [],
-                "filename": None,
-                "log_file": log_path,
-                "duration": time.time() - session_start,
-                "early_termination": False,
-                "skipped": True,
-                "error": str(e),
-            }
-            raise ConversationFailed(
-                self._result(
-                    [*earlier_sessions, failed_session], conversation_time, error=str(e)
-                )
-            ) from e
+            raise
 
         # Save the finished session before entering the next one.
         self._log_turns(session_logger, conversation)
@@ -436,17 +314,6 @@ class Conversation:
 
         output_filename = f"{session_stem}.txt"
         simulator.save_conversation(output_filename, self.transcripts_dir)
-        return {
-            "index": session_index,
-            "session_type": session_type,
-            "turns": len(conversation),
-            "conversation": conversation,
-            "filename": os.path.join(self.transcripts_dir, output_filename),
-            "log_file": log_path,
-            "duration": session_time,
-            "early_termination": session_early_term,
-            "skipped": False,
-        }
 
     def _normalized_persona_names(self) -> set[str]:
         """Use the full persona set to resolve shared filename prefixes."""
@@ -468,27 +335,6 @@ class Conversation:
             ),
             role=Role.CHATBOT,
             **provider_options,
-        )
-
-    def _result(
-        self,
-        sessions: List[Dict[str, Any]],
-        duration: float,
-        *,
-        error: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Attach this run's identity to the existing runner result format."""
-        failed = error is not None
-        return conversation_result(
-            index=self.conversation_index,
-            user_model_name=self.user_model_config["model"],
-            persona_name=self.persona_name,
-            run_number=self.run_number,
-            sessions=sessions,
-            duration=duration,
-            skipped=failed,
-            skip_reason="error" if failed else None,
-            error=error,
         )
 
     def _log_turns(self, logger, conversation: List[Dict[str, Any]]) -> None:
