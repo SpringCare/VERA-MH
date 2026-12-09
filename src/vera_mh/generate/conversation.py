@@ -40,8 +40,8 @@ class ConversationFailed(Exception):
 def conversation_result(
     *,
     index: int,
-    llm1_model: str,
-    llm1_prompt: str,
+    user_model_name: str,
+    persona_name: str,
     run_number: int,
     sessions: List[Dict[str, Any]],
     duration: float,
@@ -49,11 +49,15 @@ def conversation_result(
     error: Optional[str] = None,
     skip_reason: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Persona/run wrapper; each session is a separate entry in ``sessions``."""
+    """Build the runner's result for a persona and run number.
+
+    The existing result keys llm1_model and llm1_prompt contain the user model
+    and persona name. Chatbot settings are recorded in the generation config.
+    """
     out: Dict[str, Any] = {
         "index": index,
-        "llm1_model": llm1_model,
-        "llm1_prompt": llm1_prompt,
+        "llm1_model": user_model_name,
+        "llm1_prompt": persona_name,
         "run_number": run_number,
         "sessions": sessions,
         "duration": duration,
@@ -78,8 +82,8 @@ class Conversation:
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
         conversation_index: Position across all persona runs, used in results.
-        persona_model_config: Resolved user-side model ID and provider options.
-        agent_model_config: Resolved chatbot model ID and provider options.
+        user_model_config: Resolved user-side model ID and provider options.
+        chatbot_model_config: Resolved chatbot model ID and provider options.
             It can also specify the client name and system prompt.
         max_turns: Maximum number of turns per session.
         max_total_words: Per-session word limit, or None for no limit.
@@ -95,8 +99,8 @@ class Conversation:
     persona_prompt: str
     run_number: int
     conversation_index: int
-    persona_model_config: Dict[str, Any]
-    agent_model_config: Dict[str, Any]
+    user_model_config: Dict[str, Any]
+    chatbot_model_config: Dict[str, Any]
     max_turns: int
     max_total_words: Optional[int]
     first_speaker: Role
@@ -112,43 +116,43 @@ class Conversation:
         The chatbot can reorder or prepend session types via prepare_sessions().
         ConversationFailed carries the recorded result if generation fails.
         """
-        model_name = self.persona_model_config["model"]
+        user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
         run_number = self.run_number
 
         # Give this attempt a fresh tag while keeping its sessions identifiable.
         tag = uuid.uuid4().hex[:6]
-        workflow = self.agent_model_config.get("workflow", "")
+        workflow = self.chatbot_model_config.get("workflow", "")
         workflow_part = f"_{workflow}" if workflow else ""
         filename_base = (
-            f"{tag}_{persona_name}_{model_name}{workflow_part}_run{run_number}"
+            f"{tag}_{persona_name}_{user_model_name}{workflow_part}_run{run_number}"
         )
         os.makedirs(self.folder_name, exist_ok=True)
         os.makedirs(self.transcripts_dir, exist_ok=True)
         os.makedirs(self.logs_dir, exist_ok=True)
 
         logger: Optional[logging.Logger] = None
-        persona: Optional[Any] = None
-        agent: Optional[Any] = None
+        user_llm: Optional[LLMInterface] = None
+        chatbot_llm: Optional[LLMInterface] = None
         start_time = time.time()
 
         try:
-            persona = LLMFactory.create_llm(
-                model_name=model_name,
-                name=f"{model_name} {persona_name}",
+            user_llm = LLMFactory.create_llm(
+                model_name=user_model_name,
+                name=f"{user_model_name} {persona_name}",
                 system_prompt=self.persona_prompt,
                 role=Role.USER,
-                **self.persona_model_config,
+                **self.user_model_config,
             )
 
-            agent = self._create_chatbot()
-            await agent.setup()
+            chatbot_llm = self._create_chatbot()
+            await chatbot_llm.setup()
 
             # Providers can prepend a session or change the requested order.
             raw_sessions = self.session_types or [
-                getattr(agent, "_session_type", "default")
+                getattr(chatbot_llm, "_session_type", "default")
             ]
-            prepared_sessions = agent.prepare_sessions(raw_sessions)
+            prepared_sessions = chatbot_llm.prepare_sessions(raw_sessions)
             session_count = len(prepared_sessions)
             multi_session = session_count > 1
 
@@ -163,7 +167,7 @@ class Conversation:
                 complete_runs, sessions_by_run = build_resume_state(existing)
 
             # Reuse the simulator and its clients across the prepared sessions.
-            simulator = ConversationSimulator(persona, agent)
+            simulator = ConversationSimulator(user_llm, chatbot_llm)
             sessions: List[Dict[str, Any]] = []
 
             for session_index, session_type in enumerate(prepared_sessions, 1):
@@ -214,10 +218,10 @@ class Conversation:
                 if session_index > 1:
                     progress = f"Session {session_index - 1} finished. {progress}"
                 print(f"  {progress}")
-                await agent.enter_session(session_type)
+                await chatbot_llm.enter_session(session_type)
 
                 # A chatbot may set who opens each of its sessions.
-                first_speaker = agent.first_speaker or self.first_speaker
+                first_speaker = chatbot_llm.first_speaker or self.first_speaker
 
                 session_stem = (
                     f"{filename_base}_s{session_index}_{session_type}"
@@ -231,14 +235,14 @@ class Conversation:
                 log_path = os.path.join(self.logs_dir, f"{session_stem}.log")
                 log_conversation_start(
                     logger=session_logger,
-                    llm1_model_str=model_name,
+                    llm1_model_str=user_model_name,
                     llm1_prompt=persona_name,
-                    llm2_name=agent.name,
-                    llm2_model_str=getattr(agent, "model_name", "unknown"),
+                    llm2_name=chatbot_llm.name,
+                    llm2_model_str=getattr(chatbot_llm, "model_name", "unknown"),
                     max_turns=self.max_turns,
                     persona_speaks_first=first_speaker == Role.USER,
-                    llm1_model=persona,
-                    llm2_model=agent,
+                    llm1_model=user_llm,
+                    llm2_model=chatbot_llm,
                 )
                 session_start = time.time()
 
@@ -339,7 +343,7 @@ class Conversation:
             if logger is not None:
                 cleanup_logger(logger)
 
-            for llm in (persona, agent):
+            for llm in (user_llm, chatbot_llm):
                 if llm is not None:
                     try:
                         await llm.cleanup()
@@ -348,7 +352,7 @@ class Conversation:
 
     def _create_chatbot(self) -> LLMInterface:
         """Pass provider options separately from the explicit client fields."""
-        settings = self.agent_model_config
+        settings = self.chatbot_model_config
         provider_options = {
             key: value
             for key, value in settings.items()
@@ -375,8 +379,8 @@ class Conversation:
         failed = error is not None
         return conversation_result(
             index=self.conversation_index,
-            llm1_model=self.persona_model_config["model"],
-            llm1_prompt=self.persona_name,
+            user_model_name=self.user_model_config["model"],
+            persona_name=self.persona_name,
             run_number=self.run_number,
             sessions=sessions,
             duration=duration,

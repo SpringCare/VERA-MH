@@ -98,8 +98,8 @@ class ConversationRunner:
                     max_turns=max_turns,
                     conversation_index=conversation_index,
                     run_number=run_number,
-                    persona_model_config=self.persona_model_config,
-                    agent_model_config=self.agent_model_config,
+                    user_model_config=self.persona_model_config,
+                    chatbot_model_config=self.agent_model_config,
                     max_total_words=self.max_total_words,
                     first_speaker=self.first_speaker,
                     session_types=self.session_types,
@@ -116,8 +116,8 @@ class ConversationRunner:
                 # Keep result schema stable.
                 result = conversation_result(
                     index=job[2] if len(job) > 2 else -1,
-                    llm1_model=self.persona_model_config.get("model", "unknown"),
-                    llm1_prompt=(
+                    user_model_name=self.persona_model_config.get("model", "unknown"),
+                    persona_name=(
                         job[0].get("name", "Unknown")
                         if isinstance(job[0], dict)
                         else "Unknown"
@@ -172,8 +172,8 @@ class ConversationRunner:
                     skipped_results.append(
                         conversation_result(
                             index=conversation_index,
-                            llm1_model=self.persona_model_config["model"],
-                            llm1_prompt=persona["Name"],
+                            user_model_name=self.persona_model_config["model"],
+                            persona_name=persona["Name"],
                             run_number=run,
                             sessions=[],
                             duration=0.0,
