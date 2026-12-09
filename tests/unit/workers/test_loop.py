@@ -103,6 +103,29 @@ async def test_a_done_job_is_skipped_and_not_run() -> None:
     assert todo.runs == 1
 
 
+async def test_completion_snapshot_applies_only_to_initial_jobs() -> None:
+    tracker = Tracker()
+    saved_follow_up = FakeJob("saved follow-up", tracker, is_done=True)
+    missing_follow_up = FakeJob("missing follow-up", tracker)
+    complete = FakeJob(
+        "complete", tracker, next_jobs=[saved_follow_up, missing_follow_up]
+    )
+    incomplete = FakeJob("incomplete", tracker, is_done=True)
+
+    loop = JobLoop(UNLIMITED)
+    loop.submit(complete)
+    loop.submit(incomplete)
+
+    outcomes = await loop.run(is_initial_job_done=lambda job: job is complete)
+
+    assert statuses(outcomes) == {
+        "complete": "skipped",
+        "incomplete": "finished",
+        "saved follow-up": "skipped",
+        "missing follow-up": "finished",
+    }
+
+
 async def test_each_kind_has_its_own_cap() -> None:
     tracker = Tracker()
     sessions = [FakeJob(f"s{i}", tracker, seconds=0.02) for i in range(6)]

@@ -22,15 +22,17 @@ from vera_mh.utils.naming import (
     build_generation_run_folder_name,
     model_token_for_run_folder,
     parse_generation_run_folder_name,
+    persona_token_for_transcript_stem,
 )
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
-from vera_mh.workers.job import Outcome, Status
+from vera_mh.workers.job import Job, Outcome, Status
 from vera_mh.workers.loop import JobLoop
 from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
 
 from .conversation import Conversation
+from .transcripts import build_resume_state, list_existing_conversations
 from .utils import load_prompts_from_csv
 
 
@@ -130,6 +132,21 @@ async def _run_user_model(
     )
     persona_names = [persona["Name"] for persona in personas]
     transcripts_dir, _, _ = resolve_conversation_input(run_folder)
+    normalized_persona_names = {
+        persona_token_for_transcript_stem(name) for name in persona_names
+    }
+    existing = (
+        list_existing_conversations(transcripts_dir, normalized_persona_names)
+        if resume
+        else []
+    )
+    resume_state = build_resume_state(existing)
+
+    def is_done(job: Job) -> bool:
+        if isinstance(job, Conversation):
+            return job.is_complete(resume_state)
+        return job.done()
+
     user_model_config = {**user_model.extra_params, "model": user_model.name}
     chatbot_model_config = {
         **generation.chatbot.extra_params,
@@ -166,7 +183,7 @@ async def _run_user_model(
             )
             conversation_index += 1
 
-    return await loop.run()
+    return await loop.run(is_initial_job_done=is_done)
 
 
 def _check_run_folder_matches(

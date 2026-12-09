@@ -22,6 +22,7 @@ from tests.mocks.run_record import minimal_run_record
 from vera_mh.generate.conversation import Conversation, ConversationFailed
 from vera_mh.generate.conversation_simulator import ConversationSimulator
 from vera_mh.generate.run import _run_user_model, run_generation
+from vera_mh.generate.transcripts import list_existing_conversations
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
 from vera_mh.utils.conversation_layout import resolve_conversation_input
@@ -836,14 +837,14 @@ class TestConversationBatch:
         )
         assert indices == [1, 2, 3, 4]
 
-    async def test_resume_mode_skips_existing_persona_run(
+    async def test_resume_uses_one_completion_scan_for_all_persona_runs(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume mode skips transcript when persona/run already exists."""
+        """Resume reads the initial transcript set once and reports skips."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
         # Existing transcript for Persona1 run1
@@ -860,17 +861,36 @@ class TestConversationBatch:
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
-            mock_load.return_value = mock_personas
-            with patch(
-                "vera_mh.generate.conversation.setup_conversation_logger"
-            ) as mock_logger:
-                mock_logger.return_value = MagicMock()
-                results = await run_batch(generation, resume=True)
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv", return_value=mock_personas
+            ),
+            patch(
+                "vera_mh.generate.run.list_existing_conversations",
+                wraps=list_existing_conversations,
+            ) as scan,
+            patch(
+                "vera_mh.generate.conversation.list_existing_conversations",
+                side_effect=AssertionError(
+                    "single-session jobs should not rescan on resume"
+                ),
+            ),
+        ):
+            results = await run_batch(generation, resume=True)
 
+        scan.assert_called_once_with(str(conv_folder), {"Persona1"})
         assert len(results) == 2
         assert sum(result.status is Status.SKIPPED for result in results) == 1
         assert sum(result.status is Status.FINISHED for result in results) == 1
+        events = [
+            json.loads(line)
+            for line in (conv_folder / "events.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        skipped = [event["job"] for event in events if event["type"] == "job_skipped"]
+        assert skipped == ["mock-persona-model Persona1 run 1"]
+        assert events[-1]["skipped"] == 1
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,

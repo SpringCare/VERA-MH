@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import time
 from collections import Counter
+from collections.abc import Callable
 from typing import AbstractSet, Any, Mapping, Sequence
 
 from vera_mh.workers.events import Event, EventType, JobKind, Reporter
@@ -77,9 +78,14 @@ class JobLoop:
         """Add a job for `run()` to run."""
         self.jobs.append(job)
 
-    async def run(self) -> list[Outcome]:
-        """Run every submitted job, and the follow-ups they hand on, until none
-        is left; return every job's outcome, skipped ones included."""
+    async def run(
+        self, *, is_initial_job_done: Callable[[Job], bool] | None = None
+    ) -> list[Outcome]:
+        """Run every submitted job and its follow-ups, returning all outcomes.
+
+        A stage with a completion snapshot can check its submitted jobs with
+        is_initial_job_done. Follow-ups check their own output when they start.
+        """
         # A TaskGroup waits for all its tasks, including those added while it
         # waits: the follow-ups each job adds as it ends (see `_run_one`). Each
         # job waits inside its own task for a free slot of its kind.
@@ -89,7 +95,7 @@ class JobLoop:
         async with asyncio.TaskGroup() as tasks:
             self.tasks = tasks
             for job in self.jobs:
-                tasks.create_task(self._run_one(job))
+                tasks.create_task(self._run_one(job, is_done=is_initial_job_done))
 
         counts = Counter(outcome.status for outcome in self.outcomes)
         totals = {
@@ -113,12 +119,15 @@ class JobLoop:
                     f"{name} failed on {event.type}: {error}"
                 ) from error
 
-    async def _run_one(self, job: Job) -> None:
+    async def _run_one(
+        self, job: Job, *, is_done: Callable[[Job], bool] | None = None
+    ) -> None:
         # Any error, from `done()`, `run()` or `follow_ups()`, becomes this
         # job's outcome: one job failing never stops the others.
         elapsed = 0.0
         try:
-            if job.done():
+            done = job.done() if is_done is None else is_done(job)
+            if done:
                 status = Status.SKIPPED
             else:
                 async with self._limit(job):

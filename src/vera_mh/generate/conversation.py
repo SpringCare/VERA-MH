@@ -25,6 +25,7 @@ from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
+    ResumeState,
     build_resume_state,
     find_session_transcript_path,
     has_existing_transcript,
@@ -132,7 +133,10 @@ class Conversation:
         existing = list_existing_conversations(
             self.transcripts_dir, self._normalized_persona_names()
         )
-        resume_state = build_resume_state(existing)
+        return self.is_complete(build_resume_state(existing))
+
+    def is_complete(self, resume_state: ResumeState) -> bool:
+        """Check this conversation against a run's transcript snapshot."""
         return has_existing_transcript(
             self.session_types,
             persona_token_for_transcript_stem(self.persona_name),
@@ -191,14 +195,15 @@ class Conversation:
             session_count = len(prepared_sessions)
             multi_session = session_count > 1
 
-            # Index saved transcripts once for this attempt when resuming.
+            # Recheck disk before resuming the individual sessions of this job.
+            resume_sessions = self.resume and multi_session
             persona_safe = persona_token_for_transcript_stem(persona_name)
             normalized_persona_names = (
-                self._normalized_persona_names() if self.resume else set()
+                self._normalized_persona_names() if resume_sessions else set()
             )
             existing = (
                 list_existing_conversations(transcripts_dir, normalized_persona_names)
-                if self.resume
+                if resume_sessions
                 else []
             )
             resume_state = build_resume_state(existing)
@@ -209,16 +214,12 @@ class Conversation:
 
             for session_index, session_type in enumerate(prepared_sessions, 1):
                 # Keep the existing transcript and skip generation for this session.
-                if (
-                    self.resume
-                    and multi_session
-                    and session_transcript_exists(
-                        persona_safe,
-                        run_number,
-                        session_index,
-                        session_type,
-                        state=resume_state,
-                    )
+                if resume_sessions and session_transcript_exists(
+                    persona_safe,
+                    run_number,
+                    session_index,
+                    session_type,
+                    state=resume_state,
                 ):
                     existing_path = find_session_transcript_path(
                         transcripts_dir,
