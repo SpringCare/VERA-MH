@@ -21,6 +21,7 @@ vera generate
 2. [`JobLoop`](../workers/loop.py) runs a [`Conversation`](conversation.py) job
    for every selected persona and repeat. The user-model folders run in
    sequence, with `--max-concurrent` limiting conversations within each folder.
+   All jobs in a run receive the same resolved transcript directory.
 3. `Conversation.run()` creates one user client and one chatbot client. The
    chatbot can prepend or reorder sessions through `prepare_sessions()`.
    [`ConversationSimulator`](conversation_simulator.py) runs the turns for
@@ -61,9 +62,10 @@ and its `job_failed` event records the error in `events.jsonl`. On `--into`, a
 multi-session conversation skips the sessions already on disk. A single-session
 conversation that failed starts again from its first turn.
 
-- The loop skips complete conversations by matching transcript filenames to
-  persona names and repeat numbers. A legacy transcript with no session suffix
-  counts as a complete conversation.
+- On resume, each conversation checks saved transcript filenames for its
+  persona and repeat. The loop skips conversations that already have all their
+  configured sessions. A legacy transcript with no session suffix counts as a
+  complete conversation.
 - The completion check uses the configured session list. Within an unfinished
   conversation, generation uses the chatbot's prepared list and skips sessions
   whose transcripts are already present.
