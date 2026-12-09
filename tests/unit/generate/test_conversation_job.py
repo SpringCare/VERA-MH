@@ -12,7 +12,7 @@ from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
 
 
-def _conversation(tmp_path: Path, **changes) -> Conversation:
+def _conversation(transcripts_dir: Path, **changes) -> Conversation:
     fields = dict(
         persona_name="Ann",
         persona_names=["Ann", "Ann_Marie"],
@@ -25,7 +25,7 @@ def _conversation(tmp_path: Path, **changes) -> Conversation:
         max_total_words=None,
         first_speaker="chatbot",
         session_types=["intake", "coaching"],
-        folder_name=str(tmp_path),
+        transcripts_dir=str(transcripts_dir),
         resume=True,
     )
     return Conversation(**{**fields, **changes})
@@ -43,10 +43,10 @@ def test_conversation_job_metadata(tmp_path: Path) -> None:
 def test_done_requires_the_configured_sessions_for_the_right_persona(
     tmp_path: Path,
 ) -> None:
-    job = _conversation(tmp_path)
+    transcripts = tmp_path / "conversations"
+    job = _conversation(transcripts)
     assert not job.done()
 
-    transcripts = tmp_path / "conversations"
     transcripts.mkdir()
     (transcripts / "tag_Ann_mock-user_run1_s1_intake.txt").touch()
     (transcripts / "other_Ann_Marie_mock-user_run1_s2_coaching.txt").touch()
@@ -74,7 +74,7 @@ def test_done_accepts_a_legacy_unnumbered_transcript(tmp_path: Path) -> None:
 
 
 async def test_conversation_runs_after_a_json_round_trip(tmp_path: Path) -> None:
-    original = _conversation(tmp_path, session_types=None)
+    original = _conversation(tmp_path / "conversations", session_types=None)
     copy = Conversation(**json.loads(json.dumps(asdict(original))))
     assert copy == original
 

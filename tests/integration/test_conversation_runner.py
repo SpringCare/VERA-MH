@@ -57,7 +57,7 @@ def conversation_for(
         max_total_words=runner.max_total_words,
         first_speaker=runner.first_speaker.value,
         session_types=runner.session_types,
-        folder_name=runner.folder_name,
+        transcripts_dir=runner.transcripts_dir,
         resume=runner.resume,
     )
 
@@ -1189,6 +1189,52 @@ class TestConversationRunnerFileOperations:
         # Assert
         assert conv_folder.exists()
         assert conv_folder.is_dir()
+
+    async def test_concurrent_conversations_keep_the_resolved_transcript_directory(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+    ) -> None:
+        folder = tmp_path / "conversations"
+        runner = create_test_runner(
+            basic_persona_config,
+            basic_agent_config,
+            folder_name=str(folder),
+            max_turns=2,
+            runs_per_prompt=2,
+            max_concurrent=2,
+        )
+        both_generating = asyncio.Event()
+        generate = ConversationSimulator.generate_conversation
+        started = 0
+
+        async def wait_for_both_jobs(simulator, **kwargs):
+            nonlocal started
+            started += 1
+            if started == 2:
+                both_generating.set()
+            await asyncio.wait_for(both_generating.wait(), timeout=5)
+            return await generate(simulator, **kwargs)
+
+        with (
+            patch(
+                "vera_mh.generate.runner.load_prompts_from_csv",
+                return_value=[{"Name": "TestPersona", "prompt": "Test prompt"}],
+            ),
+            patch.object(
+                ConversationSimulator, "generate_conversation", wait_for_both_jobs
+            ),
+        ):
+            results = await runner.run_conversations()
+
+        assert len(results) == 2
+        assert all(not result["skipped"] for result in results)
+        transcripts = folder / "conversations"
+        assert len(list(transcripts.glob("*.txt"))) == 2
+        assert len(list((transcripts / "logs").glob("*.log"))) == 2
+        assert list(folder.glob("*.txt")) == []
 
     async def test_multiple_files_created(
         self,

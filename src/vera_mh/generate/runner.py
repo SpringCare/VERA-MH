@@ -103,7 +103,7 @@ class ConversationRunner:
                     max_total_words=self.max_total_words,
                     first_speaker=self.first_speaker.value,
                     session_types=self.session_types,
-                    folder_name=self.folder_name,
+                    transcripts_dir=self.transcripts_dir,
                     resume=self.resume,
                 )
                 result = await conversation.run()

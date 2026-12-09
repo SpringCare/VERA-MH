@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from vera_mh.llm_clients import LLMFactory
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed, LLMInterface
-from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.logging_utils import (
     cleanup_logger,
     log_conversation_end,
@@ -95,8 +94,8 @@ class Conversation:
         first_speaker: Default opening role as a config string. The chatbot
             can override it.
         session_types: Requested session order, or None for the chatbot default.
-        folder_name: Generation run folder. The transcript and log paths are
-            derived from its layout.
+        transcripts_dir: Transcript directory resolved once for the run.
+            Per-session logs go in its logs subdirectory.
         resume: Whether to check for saved transcripts before running a session.
         kind: Job kind used for events and the generation concurrency cap.
     """
@@ -112,7 +111,7 @@ class Conversation:
     max_total_words: Optional[int]
     first_speaker: str
     session_types: Optional[List[str]]
-    folder_name: str
+    transcripts_dir: str
     resume: bool
     kind: JobKind = JobKind.GENERATE
 
@@ -129,8 +128,9 @@ class Conversation:
 
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
-        transcripts_dir, _, _ = resolve_conversation_input(self.folder_name)
-        existing = list_existing_conversations(transcripts_dir, self._persona_tokens())
+        existing = list_existing_conversations(
+            self.transcripts_dir, self._persona_tokens()
+        )
         resume_state = build_resume_state(existing)
         return has_existing_transcript(
             self.session_types,
@@ -160,9 +160,8 @@ class Conversation:
         filename_base = (
             f"{tag}_{persona_name}_{user_model_name}{workflow_part}_run{run_number}"
         )
-        transcripts_dir, _, _ = resolve_conversation_input(self.folder_name)
+        transcripts_dir = self.transcripts_dir
         logs_dir = os.path.join(transcripts_dir, "logs")
-        os.makedirs(self.folder_name, exist_ok=True)
         os.makedirs(transcripts_dir, exist_ok=True)
         os.makedirs(logs_dir, exist_ok=True)
 
