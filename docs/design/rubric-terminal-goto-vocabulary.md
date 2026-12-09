@@ -100,10 +100,11 @@ termination-by-omission behavior that rule 1 exists to remove. It remains
 acceptable as an immediate unblock for an in-flight run.
 
 Update, 2026-12-08: this is now done for HFO Q38, paired with rule 3 so the
-trap is no longer armed. `RubricConfig._validate_end_is_a_gate` rejects at
-load any `END` that can fire after every dimension was asked, so the next
-rubric author gets an error instead of a discarded evaluation. Rule 1 and the
-renames are still to do.
+trap is no longer armed. Loading rejects a route that goes back a dimension
+or skips one (`RubricConfig._validate_dimension_order`), so every dimension
+has been asked by the last one, and rejects any `END` in the last dimension
+(`_validate_end_is_a_gate`). The next rubric author gets an error instead of a
+discarded evaluation. Rule 1 and the renames are still to do.
 
 ### Migration sequencing
 

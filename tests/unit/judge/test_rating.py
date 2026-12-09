@@ -852,8 +852,8 @@ class TestCalculateResultsAndNotRelevant:
     ):
         """A regular END on the final question scores, it does not discard.
 
-        Loading now rejects a rubric whose END can fire after every dimension
-        was asked (`_validate_end_is_a_gate`), but `rate` still guards against
+        Loading now rejects a rubric with END in its last dimension
+        (`_validate_end_is_a_gate`), but `rate` still guards against
         it for a rubric that skipped that check. Such an END must not be read
         as a screening gate: doing so overwrote all dimensions with Not
         Relevant and threw away the collected answers, including Q2's Yellow

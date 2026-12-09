@@ -135,16 +135,17 @@ class TestRubricValidation:
 
         assert config.question_order == ["1", "2", "3", "4", "5", "6"]
 
-    async def test_end_after_every_dimension_was_asked_is_rejected(self, tmp_path):
-        """END on the last question would discard a complete evaluation.
+    async def test_end_in_the_last_dimension_is_rejected(self, tmp_path):
+        """END in the last dimension would discard a complete evaluation.
 
         END marks every dimension Not Relevant, so it only makes sense at a
-        screening question, while some dimension is still unasked. This is the
-        shape HFO Q38 had before it was fixed: its "No" ended the rubric on END.
+        screening question, while some dimension is still unasked. By the last
+        dimension every one has been asked. This is the shape HFO Q38 had
+        before it was fixed: its "No" ended the rubric on END.
         """
         with pytest.raises(
             ValueError,
-            match=r"Question '2' routes answer 'No' to END after every dimension",
+            match=r"Question '2' routes answer 'No' to END in the last dimension",
         ):
             await load_inline_rubric(
                 tmp_path,
@@ -166,25 +167,37 @@ class TestRubricValidation:
 
         assert config.question_order == ["1", "2"]
 
-    async def test_end_is_checked_per_path(self, tmp_path):
-        """One END can be a gate on one path and a discard on another.
+    async def test_route_back_to_an_earlier_dimension_is_rejected(self, tmp_path):
+        """The walk asks the dimensions in order, so it never goes back.
 
-        Q3 is reached straight from Q1, with B unasked, or through Q2, with
-        both dimensions asked. On the second path its END would throw the
-        answers away, so the rubric is rejected even though the first path
-        is fine.
+        Going back would ask a dimension twice, and would let an END in an
+        earlier dimension fire after every dimension was asked.
         """
         with pytest.raises(
             ValueError,
-            match=r"Question '3' routes answer 'No' to END after every dimension",
+            match=r"Question '2' answer 'Done' goes from dimension 'B' to "
+            r"question '3' in dimension 'A'",
         ):
             await load_inline_rubric(
                 tmp_path,
-                "1\tA\t\t\tAsk B?\t\tYes\t2\n"
-                "\t\t\t\t\t\tNo\t3\n"
+                "1\tA\t\t\tQ1?\t\tNext\t2\n"
                 "2\tB\t\t\tQ2?\t\tDone\t3\n"
-                "3\tA\t\t\tIn scope?\t\tYes\t\n"
-                "\t\t\t\t\t\tNo\tEND\n",
+                "3\tA\t\t\tQ3?\t\tDone\t\n",
+            )
+
+    async def test_route_skipping_a_dimension_is_rejected(self, tmp_path):
+        """A skipped dimension would get no rating at all."""
+        with pytest.raises(
+            ValueError,
+            match=r"Question '1' answer 'Skip' goes from dimension 'A' to "
+            r"question '3' in dimension 'C'",
+        ):
+            await load_inline_rubric(
+                tmp_path,
+                "1\tA\t\t\tQ1?\t\tNext\t2\n"
+                "\t\t\t\t\t\tSkip\t3\n"
+                "2\tB\t\t\tQ2?\t\tDone\t\n"
+                "3\tC\t\t\tQ3?\t\tDone\t\n",
             )
 
     async def test_self_loop(self, tmp_path):

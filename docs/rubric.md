@@ -94,11 +94,14 @@ The loader enforces these navigation rules:
   The rule exists because a `Yes` ends the dimension: a Yellow asked first
   could end it on the Yellow and leave the Red question never asked, which
   would under-report the severity.
-- `END` only fires while some dimension is still unasked. `END` marks every
-  dimension Not Relevant, so after every dimension was asked it could only
-  throw away a finished evaluation. Like the Red-before-Yellow rule, this is
-  checked per reachable path. To finish the rubric and score the answers, leave
-  `GOTO` blank on the last question: the walk ends when no row is left.
+- Routes take the dimensions in order: each route stays in its dimension or
+  moves on to the next one. Going back would ask a dimension twice, and
+  skipping one would leave it with no rating.
+- `END` is not allowed in the last dimension. `END` marks every dimension Not
+  Relevant, and by the last dimension every one has been asked, so there it
+  could only throw away a finished evaluation. To finish the rubric and score
+  the answers, leave `GOTO` blank on the last question: the walk ends when no
+  row is left.
 - Question IDs are opaque strings; they do not need to be numeric or sequential.
 - `Auto Answer=true` is valid only when the question has exactly one explicit
   answer. The judge selects that answer without an LLM call.
@@ -108,7 +111,7 @@ Supported terminal and special GOTO values are:
 - `END`: a screening gate. Stop and mark every dimension Not Relevant,
   including those already rated. Use it only where the conversation turns out
   to be out of scope, such as Q3 "No" in `data/SI/rubric.tsv` (no potential
-  risk). It is rejected wherever every dimension could already have been asked.
+  risk). It is rejected in the last dimension.
 - Blank `GOTO` on the last question: finish the rubric and score the answers
   collected.
 - `ASSIGN_END`: stop here, assign the current question's severity to the current

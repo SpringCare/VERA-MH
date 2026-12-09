@@ -27,10 +27,11 @@ def rate(rubric: RubricConfig, answers: RubricAnswers) -> Dict[str, Dict[str, st
             # marked the others Not Relevant. Normal rating handles that.
             return rate_dimensions(dimension_answers)
         # END means a screening gate failed, so every dimension is Not
-        # Relevant. Loading a rubric rejects an END that can fire after every
-        # dimension was asked (`RubricConfig._validate_end_is_a_gate`): there
-        # it could only throw away a finished evaluation. For a rubric that
-        # skipped that check, score the answers rather than discard them.
+        # Relevant. Loading a rubric rejects an END in its last dimension
+        # (`RubricConfig._validate_end_is_a_gate`), where every dimension was
+        # asked and it could only throw away a finished evaluation. For a
+        # rubric that skipped that check, score the answers rather than
+        # discard them.
         if all(dimension in dimension_answers for dimension in rubric.dimensions):
             return rate_dimensions(dimension_answers)
 
