@@ -55,7 +55,7 @@ Smaller items that belong to no phase are in the [Backlog](#backlog).
 
 ### Generation on the job loop
 
-Six PRs stack in order from `release/2.1`. One generation job covers one persona and run number, with all sessions run in order on one chatbot client. See [job-loop decision 1](design/job-loop.md#decisions-from-review).
+Seven PRs stack in order from `release/2.1`. One generation job covers one persona and run number, with all sessions run in order on one chatbot client. See [job-loop decision 1](design/job-loop.md#decisions-from-review).
 
 | PR | Scope |
 |---|---|
@@ -65,6 +65,7 @@ Six PRs stack in order from `release/2.1`. One generation job covers one persona
 | 4 | Make `Conversation` a JSON-round-trippable job. Use all selected persona names when matching transcripts on disk. Test overlapping names, existing single-session and multi-session completion rules, and partial resume. |
 | 5 | Have `run_generation()` build `Conversation` jobs directly and run one `JobLoop` per user-model folder, in sequence. Keep `GenerationConfig` at the stage boundary and give each job the selected user and chatbot settings and the inputs needed for one conversation. Write `events.jsonl`, report loop outcomes, remove `ConversationRunner`, and verify that a failed conversation emits `JOB_FAILED` while another conversation completes. |
 | 6 | Document the generation call chain, output files, and resume behavior in `generate/README.md`. Update the architecture and CLI documentation. |
+| 7 | Extract saved-session lookup and session execution from `Conversation.run()`. |
 
 Each PR gets a CHANGELOG entry and runs the offline suite, the full-run replay, Ruff format and lint checks, import contracts, and Pyright. The Pyright baseline is 39 errors. The replay should preserve the recorded outputs, with the new event log added in PR 5.
 
@@ -72,7 +73,6 @@ Each PR gets a CHANGELOG entry and runs the offline suite, the full-run replay, 
 - **Resume with prepared sessions.** The whole-conversation completion check uses configured sessions, while execution uses the list returned by `prepare_sessions()`, which can prepend or reorder sessions. Keep the existing rule in this stack and reconcile the two lists separately.
 - **Shared transcript and evaluation filenames.** Make `utils/naming.py` the single source of truth for building and parsing these filenames, so a convention change is made in one place. Have generation, judging, and scoring use the shared rules, and verify that existing filenames, including session transcripts and legacy evaluation TSVs, remain readable. Use the same persona normalization for writing and resume lookup so names with spaces or periods round-trip. Keep generation resume policy and judging completion checks in their respective stages.
 - **Remove the generation runner result format.** After the cutover, drop the per-conversation result dictionary and job index. Let generation exceptions propagate after cleanup, return `None` from `Job.run()`, and have tests verify transcripts, logs, and job events.
-- **Split session handling after the job-loop cutover.** Extract saved-session lookup and individual session execution from `Conversation.run()`, leaving the ordered session loop and client cleanup in that method.
 
 ## How phases work
 
