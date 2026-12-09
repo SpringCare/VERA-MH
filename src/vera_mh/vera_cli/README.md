@@ -97,10 +97,9 @@ repository root, since config files are checked in and shared.
 never an `argparse.Namespace`, a config file, or a target manifest — and are
 called as Python functions, never as subprocesses or through another parser.
 
-## Transitional state
+## Generation execution
 
-`generate` calls `generate.run_generation`, which takes the resolved
-`GenerationConfig` and expands its user models into one run each. Inside the
-domain, `ConversationRunner` still takes each model as a dict of settings; that
-goes with the job loop. See
-[../docs/architecture.md](../../../docs/architecture.md) for the boundary contract.
+`generate` passes a resolved `GenerationConfig` to `generate.run_generation`.
+The generation domain builds and schedules the conversation jobs for each user
+model. See the [generation README](../generate/README.md) for the call chain and
+the [architecture](../../../docs/architecture.md) for the CLI boundary.

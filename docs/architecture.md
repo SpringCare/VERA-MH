@@ -123,9 +123,10 @@ namespaces, input config files, or target manifests. They define no CLI behavior
 defaults. Pooling likewise delegates to the function owned by the scoring domain
 rather than to a script entry point.
 
-For generation, the flow is `vera_cli.generate` → `generate.run_generation`,
-which takes the resolved `GenerationConfig` and expands its user models into one
-run each, on the domain side of the boundary rather than in the CLI.
+For generation, `vera_cli.generate` passes a resolved `GenerationConfig` to
+`generate.run_generation`. The domain creates one run per user model and
+submits its conversation jobs to `JobLoop`. The [generation
+README](../src/vera_mh/generate/README.md) covers execution, output, and resume.
 
 | Subcommand | Delegates to | Purpose |
 |------------|--------------|---------|
