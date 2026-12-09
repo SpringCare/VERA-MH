@@ -83,8 +83,10 @@ class JobLoop:
     ) -> list[Outcome]:
         """Run every submitted job and its follow-ups, returning all outcomes.
 
-        A stage with a completion snapshot can check its submitted jobs with
-        is_initial_job_done. Follow-ups check their own output when they start.
+        For jobs submitted before run(), use is_initial_job_done if supplied.
+        It replaces job.done() for those jobs. Return True to skip a job, for
+        example when a scan of saved transcripts shows it is already complete.
+        Follow-up jobs always call their own done() when they start.
         """
         # A TaskGroup waits for all its tasks, including those added while it
         # waits: the follow-ups each job adds as it ends (see `_run_one`). Each
