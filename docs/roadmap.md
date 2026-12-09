@@ -63,7 +63,7 @@ Six PRs stack in order from `release/2.1`. One generation job covers one persona
 | 2 | Move transcript filename matching and resume helpers to `generate/transcripts.py`, preserving their behavior. |
 | 3 | Extract `Conversation.run()` from the runner. Log failures, clean up clients, and propagate exceptions. The runner still reports the same failure results, including elapsed time and session results accumulated before a generation failure. |
 | 4 | Make `Conversation` a JSON-round-trippable job. Use all selected persona names when matching transcripts on disk. Test overlapping names, existing single-session and multi-session completion rules, and partial resume. |
-| 5 | Move generation to one `JobLoop` per user-model folder, in sequence. Write `events.jsonl`, report loop outcomes, remove `ConversationRunner`, and verify that a failed conversation emits `JOB_FAILED` while another conversation completes. |
+| 5 | Have `run_generation()` build `Conversation` jobs directly and run one `JobLoop` per user-model folder, in sequence. Keep `GenerationConfig` at the stage boundary and give each job the selected user and chatbot settings and the inputs needed for one conversation. Write `events.jsonl`, report loop outcomes, remove `ConversationRunner`, and verify that a failed conversation emits `JOB_FAILED` while another conversation completes. |
 | 6 | Document the generation call chain, output files, and resume behavior in `generate/README.md`. Update the architecture and CLI documentation. |
 
 Each PR gets a CHANGELOG entry and runs the offline suite, the full-run replay, Ruff format and lint checks, import contracts, and Pyright. The Pyright baseline is 39 errors. The replay should preserve the recorded outputs, with the new event log added in PR 5.

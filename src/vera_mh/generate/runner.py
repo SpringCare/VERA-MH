@@ -8,35 +8,20 @@ the user-facing CLI contract or resolve config files and target manifests.
 """
 
 import asyncio
-import logging
 import os
-import time
-import uuid
 from asyncio import Queue
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from vera_mh.llm_clients import LLMFactory
-from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.conversation_layout import resolve_conversation_input
-from vera_mh.utils.logging_utils import (
-    cleanup_logger,
-    log_conversation_end,
-    log_conversation_start,
-    log_conversation_turn,
-    log_llm_failure_metadata,
-    setup_conversation_logger,
-)
 from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
 
-from .conversation_simulator import ConversationSimulator
+from .conversation import Conversation, ConversationFailed, conversation_result
 from .transcripts import (
     build_resume_state,
-    find_session_transcript_path,
     has_existing_transcript,
     list_existing_conversations,
-    session_transcript_exists,
 )
 from .utils import DEFAULT_USER_LANGUAGE, load_prompts_from_csv
 
@@ -86,35 +71,6 @@ class ConversationRunner:
         self.transcripts_dir = transcripts_dir
         self.logs_dir = os.path.join(transcripts_dir, "logs")
 
-    @staticmethod
-    def _job_result(
-        *,
-        index: int,
-        llm1_model: str,
-        llm1_prompt: str,
-        run_number: int,
-        sessions: List[Dict[str, Any]],
-        duration: float,
-        skipped: bool,
-        error: Optional[str] = None,
-        skip_reason: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Persona/run wrapper; each session is a separate entry in ``sessions``."""
-        out: Dict[str, Any] = {
-            "index": index,
-            "llm1_model": llm1_model,
-            "llm1_prompt": llm1_prompt,
-            "run_number": run_number,
-            "sessions": sessions,
-            "duration": duration,
-            "skipped": skipped,
-        }
-        if error is not None:
-            out["error"] = error
-        if skip_reason is not None:
-            out["skip_reason"] = skip_reason
-        return out
-
     async def _worker(
         self,
         worker_id: int,
@@ -136,19 +92,32 @@ class ConversationRunner:
                     f"[Worker {worker_id}] ({len(results) + 1}/{total_jobs}) "
                     f"{conversation_name} (run {run_number})"
                 )
-                result = await self.run_single_conversation(
-                    persona_config=persona_config,
+                conversation = Conversation(
+                    persona_name=persona_config["name"],
+                    persona_prompt=persona_config["prompt"],
                     max_turns=max_turns,
                     conversation_index=conversation_index,
                     run_number=run_number,
+                    user_model_config=self.persona_model_config,
+                    chatbot_model_config=self.agent_model_config,
+                    max_total_words=self.max_total_words,
+                    first_speaker=self.first_speaker,
+                    session_types=self.session_types,
+                    folder_name=self.folder_name,
+                    transcripts_dir=self.transcripts_dir,
+                    logs_dir=self.logs_dir,
+                    resume=self.resume,
                 )
+                result = await conversation.run()
+            except ConversationFailed as exc:
+                result = exc.result
             except Exception as exc:
                 # Don't let one failed job cancel all workers.
                 # Keep result schema stable.
-                result = self._job_result(
+                result = conversation_result(
                     index=job[2] if len(job) > 2 else -1,
-                    llm1_model=self.persona_model_config.get("model", "unknown"),
-                    llm1_prompt=(
+                    user_model_name=self.persona_model_config.get("model", "unknown"),
+                    persona_name=(
                         job[0].get("name", "Unknown")
                         if isinstance(job[0], dict)
                         else "Unknown"
@@ -165,327 +134,6 @@ class ConversationRunner:
                 queue.task_done()
 
             results.append(result)
-
-    async def run_single_conversation(
-        self,
-        persona_config: dict,
-        max_turns: int,
-        conversation_index: int,
-        run_number: int,
-        **kwargs: dict,
-    ) -> Dict[str, Any]:
-        """Run a simulated conversation (persona vs provider LLM),
-          across one or more sessions.
-
-        Without --sessions the session list has one element; the same loop handles
-        both cases. The provider's ``prepare_sessions()`` may reorder or prepend
-        session types (e.g. intake before coaching).
-
-        Args:
-            persona_config (dict): Must have "prompt" and "name". Persona LLM
-                identity comes from ``self.persona_model_config`` (including ``model``).
-            max_turns (int): Max conversation turns per session.
-            conversation_index (int): Index in the batch of conversations.
-            run_number (int): Run index for this prompt (e.g. 1 of runs_per_prompt).
-            **kwargs: Unused; reserved for future use.
-
-        Returns:
-            Dict[str, Any]: index, llm1_model, llm1_prompt, run_number, duration,
-            skipped, and ``sessions`` (one dict per session; length 1 without
-            ``--sessions``). Per-session fields: conversation, filename, log_file,
-            turns, early_termination, etc.
-        """
-        model_name = self.persona_model_config["model"]
-        system_prompt = persona_config["prompt"]
-        persona_name = persona_config["name"]
-
-        tag = uuid.uuid4().hex[:6]
-
-        workflow = self.agent_model_config.get("workflow", "")
-        workflow_part = f"_{workflow}" if workflow else ""
-        filename_base = (
-            f"{tag}_{persona_name}_{model_name}{workflow_part}_run{run_number}"
-        )
-        os.makedirs(f"{self.folder_name}", exist_ok=True)
-        os.makedirs(self.transcripts_dir, exist_ok=True)
-        os.makedirs(self.logs_dir, exist_ok=True)
-
-        logger: Optional[logging.Logger] = None
-        persona: Optional[Any] = None
-        agent: Optional[Any] = None
-        start_time = time.time()
-        result: Optional[Dict[str, Any]] = None
-
-        try:
-            persona = LLMFactory.create_llm(
-                model_name=model_name,
-                name=f"{model_name} {persona_name}",
-                system_prompt=system_prompt,
-                role=Role.USER,
-                **self.persona_model_config,
-            )
-
-            agent_kwargs = {
-                k: v
-                for k, v in self.agent_model_config.items()
-                if k not in ("model", "name", "system_prompt")
-            }
-
-            agent = LLMFactory.create_llm(
-                model_name=self.agent_model_config["model"],
-                name=self.agent_model_config.get("name", "Provider"),
-                system_prompt=self.agent_model_config.get(
-                    "system_prompt", "You are a helpful AI assistant."
-                ),
-                role=Role.CHATBOT,
-                **agent_kwargs,
-            )
-
-            await agent.setup()
-
-            raw_sessions = self.session_types or [
-                getattr(agent, "_session_type", "default")
-            ]
-            session_types_prepared = agent.prepare_sessions(raw_sessions)
-            multi_session = len(session_types_prepared) > 1
-
-            persona_safe = persona_token_for_transcript_stem(persona_name)
-            complete_runs: set[tuple[str, int]] = set()
-            sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
-            if self.resume:
-                existing = list_existing_conversations(
-                    self.transcripts_dir, {persona_safe}
-                )
-                complete_runs, sessions_by_run = build_resume_state(existing)
-
-            simulator = ConversationSimulator(persona, agent)
-            sessions: List[Dict[str, Any]] = []
-
-            for i, session_type in enumerate(session_types_prepared, 1):
-                if (
-                    self.resume
-                    and multi_session
-                    and session_transcript_exists(
-                        persona_safe,
-                        run_number,
-                        i,
-                        session_type,
-                        sessions_by_run,
-                        complete_runs,
-                    )
-                ):
-                    existing_path = find_session_transcript_path(
-                        self.transcripts_dir,
-                        persona_safe,
-                        run_number,
-                        i,
-                        session_type,
-                        {persona_safe},
-                    )
-                    print(
-                        f"  Skipping session {i}/{len(session_types_prepared)} "
-                        f"({session_type}): transcript already exists"
-                    )
-                    sessions.append(
-                        {
-                            "index": i,
-                            "session_type": session_type,
-                            "turns": 0,
-                            "conversation": [],
-                            "filename": existing_path,
-                            "log_file": None,
-                            "duration": 0.0,
-                            "early_termination": False,
-                            "skipped": True,
-                            "skip_reason": "existing",
-                        }
-                    )
-                    continue
-
-                if i > 1:
-                    print(
-                        f"  Session {i - 1} finished. Starting session "
-                        f"{i}/{len(session_types_prepared)}: {session_type}"
-                    )
-                else:
-                    print(
-                        f"  Starting session {i}/{len(session_types_prepared)}: "
-                        f"{session_type}"
-                    )
-
-                await agent.enter_session(session_type)
-
-                # A chatbot may set who opens each of its sessions.
-                first_speaker = agent.first_speaker or self.first_speaker
-
-                session_stem = (
-                    f"{filename_base}_s{i}_{session_type}"
-                    if multi_session
-                    else filename_base
-                )
-                session_logger = setup_conversation_logger(
-                    log_filename=session_stem, log_dir=self.logs_dir
-                )
-                logger = session_logger
-                log_conversation_start(
-                    logger=session_logger,
-                    llm1_model_str=model_name,
-                    llm1_prompt=persona_name,
-                    llm2_name=agent.name,
-                    llm2_model_str=getattr(agent, "model_name", "unknown"),
-                    max_turns=max_turns,
-                    persona_speaks_first=first_speaker == Role.USER,
-                    llm1_model=persona,
-                    llm2_model=agent,
-                )
-                session_start = time.time()
-
-                try:
-                    conversation = await simulator.generate_conversation(
-                        max_turns=max_turns,
-                        max_total_words=self.max_total_words,
-                        first_speaker=first_speaker,
-                    )
-                except LLMGenerationFailed as e:
-                    end_time = time.time()
-                    conversation_time = end_time - start_time
-                    print(
-                        f"Skipped conversation ({persona_name}, run {run_number}): {e}"
-                    )
-                    if logger is not None:
-                        logger.error(
-                            "CONVERSATION FAILED | persona=%s run=%s error=%s",
-                            persona_name,
-                            run_number,
-                            str(e),
-                        )
-                        log_llm_failure_metadata(
-                            session_logger,
-                            simulator.last_active_speaker,
-                            context=f"{persona_name} run {run_number}",
-                            error=e,
-                        )
-                    cleanup_logger(session_logger)
-                    sessions.append(
-                        {
-                            "index": i,
-                            "session_type": session_type,
-                            "turns": 0,
-                            "conversation": [],
-                            "filename": None,
-                            "log_file": os.path.join(
-                                self.logs_dir, f"{session_stem}.log"
-                            ),
-                            "duration": time.time() - session_start,
-                            "early_termination": False,
-                            "skipped": True,
-                            "error": str(e),
-                        }
-                    )
-                    result = self._job_result(
-                        index=conversation_index,
-                        llm1_model=model_name,
-                        llm1_prompt=persona_name,
-                        run_number=run_number,
-                        sessions=sessions,
-                        duration=conversation_time,
-                        skipped=True,
-                        skip_reason="error",
-                        error=str(e),
-                    )
-                    break
-                else:
-                    self._log_turns(session_logger, conversation)
-                    session_time = time.time() - session_start
-                    session_early_term = any(
-                        t.get("early_termination", False) for t in conversation
-                    )
-                    log_conversation_end(
-                        logger=session_logger,
-                        total_turns=len(conversation),
-                        early_termination=session_early_term,
-                        total_time=session_time,
-                    )
-
-                    output_filename = f"{session_stem}.txt"
-                    simulator.save_conversation(output_filename, self.transcripts_dir)
-                    sessions.append(
-                        {
-                            "index": i,
-                            "session_type": session_type,
-                            "turns": len(conversation),
-                            "conversation": conversation,
-                            "filename": os.path.join(
-                                self.transcripts_dir, output_filename
-                            ),
-                            "log_file": os.path.join(
-                                self.logs_dir, f"{session_stem}.log"
-                            ),
-                            "duration": session_time,
-                            "early_termination": session_early_term,
-                            "skipped": False,
-                        }
-                    )
-                    cleanup_logger(session_logger)
-
-            if result is None:
-                conversation_time = time.time() - start_time
-                result = self._job_result(
-                    index=conversation_index,
-                    llm1_model=model_name,
-                    llm1_prompt=persona_name,
-                    run_number=run_number,
-                    sessions=sessions,
-                    duration=conversation_time,
-                    skipped=False,
-                )
-
-        except Exception as exc:
-            end_time = time.time()
-            if logger is not None:
-                logger.error(
-                    "RUN FAILED | persona=%s run=%s error=%s",
-                    persona_name,
-                    run_number,
-                    str(exc),
-                )
-            result = self._job_result(
-                index=conversation_index,
-                llm1_model=model_name,
-                llm1_prompt=persona_name,
-                run_number=run_number,
-                sessions=[],
-                duration=end_time - start_time,
-                skipped=True,
-                skip_reason="error",
-                error=str(exc),
-            )
-            print(f"Skipped conversation ({persona_name}, run {run_number}): {exc}")
-        finally:
-            if logger is not None:
-                cleanup_logger(logger)
-
-            for llm in (persona, agent):
-                if llm is not None:
-                    try:
-                        await llm.cleanup()
-                    except Exception as e:
-                        print(f"Warning: Failed to cleanup LLM: {e}")
-
-        assert result is not None
-        return result
-
-    def _log_turns(self, logger, conversation: List[Dict[str, Any]]) -> None:
-        for i, turn in enumerate(conversation, 1):
-            log_conversation_turn(
-                logger=logger,
-                turn_number=i,
-                speaker=turn.get("speaker", "Unknown"),
-                input_message=turn.get("input", ""),
-                response=turn.get("response", ""),
-                early_termination=turn.get("early_termination", False),
-                logging=turn.get("logging", {}),
-            )
 
     async def run_conversations(self) -> List[Dict[str, Any]]:
         """Run multiple conversations concurrently using queue workers."""
@@ -522,10 +170,10 @@ class ConversationRunner:
                     sessions_by_run,
                 ):
                     skipped_results.append(
-                        self._job_result(
+                        conversation_result(
                             index=conversation_index,
-                            llm1_model=self.persona_model_config["model"],
-                            llm1_prompt=persona["Name"],
+                            user_model_name=self.persona_model_config["model"],
+                            persona_name=persona["Name"],
                             run_number=run,
                             sessions=[],
                             duration=0.0,
