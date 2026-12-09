@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Conversation generation extracted**—`generate/conversation.py` runs one persona and repeat across its sessions. It propagates failures after cleanup so a scheduler can record them, and the current runner keeps its session results and failure summary.
 - **Generation transcript matching extracted**—`generate/transcripts.py` holds the filename matching and resume helpers for saved conversations and sessions.
 - **A job's `label` and `group` are read-only**—In the job loop's `Job` protocol (`workers/job.py`) they're now read-only properties, so a job can work them out from its fields instead of storing them. Jobs that store them as plain attributes still fit.
 - **The `Evaluation` job**—`judge/evaluation.py` holds the unit of work judging runs on the job loop: one judge instance judging one conversation, as plain data (conversation and rubric paths, judge model, instance). It is done once its TSV is in the run folder, and when it runs it loads the rubric and the conversation and calls `LLMJudge`.

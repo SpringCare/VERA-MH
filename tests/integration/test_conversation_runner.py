@@ -16,7 +16,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
+from vera_mh.generate.conversation import Conversation, ConversationFailed
+from vera_mh.generate.conversation_simulator import ConversationSimulator
 from vera_mh.generate.runner import ConversationRunner
+from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.role import Role
 
 
@@ -32,6 +35,32 @@ def create_test_runner(
         **kwargs,
     )
     return runner
+
+
+def conversation_for(
+    runner: ConversationRunner,
+    *,
+    persona_config: Dict[str, Any],
+    max_turns: int,
+    conversation_index: int,
+    run_number: int,
+) -> Conversation:
+    return Conversation(
+        persona_name=persona_config["name"],
+        persona_prompt=persona_config["prompt"],
+        run_number=run_number,
+        conversation_index=conversation_index,
+        persona_model_config=runner.persona_model_config,
+        agent_model_config=runner.agent_model_config,
+        max_turns=max_turns,
+        max_total_words=runner.max_total_words,
+        first_speaker=runner.first_speaker,
+        session_types=runner.session_types,
+        folder_name=runner.folder_name,
+        transcripts_dir=runner.transcripts_dir,
+        logs_dir=runner.logs_dir,
+        resume=runner.resume,
+    )
 
 
 @pytest.fixture
@@ -101,7 +130,7 @@ def mock_llm_factory():
             )
 
     with patch(
-        "vera_mh.generate.runner.LLMFactory.create_llm",
+        "vera_mh.generate.conversation.LLMFactory.create_llm",
         side_effect=create_mock_llm,
     ) as mock:
         yield mock
@@ -205,14 +234,17 @@ class TestConversationRunnerInit:
             "run": 1,
         }
 
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             mock_logger.return_value = MagicMock()
-            await runner.run_single_conversation(
+            await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         agent_calls = [c for c in create_llm_calls if c.get("role") == Role.CHATBOT]
         assert len(agent_calls) == 1
@@ -251,14 +283,17 @@ class TestConversationRunnerInit:
             "run": 1,
         }
 
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             mock_logger.return_value = MagicMock()
-            await runner.run_single_conversation(
+            await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         agent_calls = [c for c in create_llm_calls if c.get("role") == Role.CHATBOT]
         assert len(agent_calls) == 1
@@ -270,7 +305,7 @@ class TestConversationRunnerInit:
 class TestConversationRunnerSingle:
     """Test running single conversations."""
 
-    async def test_run_single_conversation_creates_files(
+    async def test_conversation_run_creates_files(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
@@ -296,7 +331,9 @@ class TestConversationRunnerSingle:
         }
 
         # Act - patch setup_conversation_logger to use tmp_path
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = logging.getLogger("test_conversation")
             logger.handlers.clear()
             os.makedirs(log_folder / run_id, exist_ok=True)
@@ -304,12 +341,13 @@ class TestConversationRunnerSingle:
             logger.addHandler(handler)
             mock_logger.return_value = logger
 
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=4,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         # Assert - verify result structure
         assert result["index"] == 1
@@ -345,24 +383,27 @@ class TestConversationRunnerSingle:
             "run": 1,
         }
 
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = logging.getLogger("test_agent_first")
             logger.handlers.clear()
             mock_logger.return_value = logger
 
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=3,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         conv = result["sessions"][0]["conversation"]
         assert len(conv) == 3
         assert conv[0]["speaker"] == "chatbot"
         assert conv[-1]["speaker"] == "chatbot"
 
-    async def test_run_single_conversation_logging(
+    async def test_conversation_run_logging(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
@@ -392,7 +433,7 @@ class TestConversationRunnerSingle:
         log_file = log_folder / run_id / "test_conversation.log"
 
         with patch(
-            "vera_mh.generate.runner.setup_conversation_logger"
+            "vera_mh.generate.conversation.setup_conversation_logger"
         ) as mock_logger_setup:
             logger = logging.getLogger("test_conversation_logging")
             logger.handlers.clear()
@@ -403,12 +444,13 @@ class TestConversationRunnerSingle:
             logger.addHandler(handler)
             mock_logger_setup.return_value = logger
 
-            await runner.run_single_conversation(
+            await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
             # Cleanup logger handlers
             for h in logger.handlers[:]:
@@ -449,16 +491,19 @@ class TestConversationRunnerSingle:
         }
 
         # Act
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=2,
-            )
+            ).run()
 
         # Assert - verify filename format
         filename = Path(result["sessions"][0]["filename"]).name
@@ -490,7 +535,7 @@ class TestConversationRunnerSingle:
         }
 
         # Create mock with early termination
-        with patch("vera_mh.generate.runner.LLMFactory.create_llm") as mock:
+        with patch("vera_mh.generate.conversation.LLMFactory.create_llm") as mock:
             persona_mock = MockLLM(
                 name="persona",
                 model_name="mock-persona-model",
@@ -515,18 +560,19 @@ class TestConversationRunnerSingle:
 
             # Patch conversation simulator to detect early termination
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
 
                 # Act
-                result = await runner.run_single_conversation(
+                result = await conversation_for(
+                    runner,
                     persona_config=persona_config,
                     max_turns=10,
                     conversation_index=1,
                     run_number=1,
-                )
+                ).run()
 
         assert "early_termination" in result["sessions"][0]
 
@@ -553,16 +599,19 @@ class TestConversationRunnerSingle:
         }
 
         # Act
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=5,
                 run_number=3,
-            )
+            ).run()
 
         # Assert - verify all required metadata fields
         required_fields = [
@@ -617,7 +666,7 @@ class TestConversationRunnerMultiple:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -653,7 +702,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-            with patch("vera_mh.generate.runner.setup_conversation_logger"):
+            with patch("vera_mh.generate.conversation.setup_conversation_logger"):
                 await runner.run_conversations()
 
         assert mock_load.call_args.kwargs["prompt_path"] == "data/personas_custom.tsv"
@@ -690,7 +739,7 @@ class TestConversationRunnerMultiple:
         concurrent_count = 0
         max_concurrent_seen = 0
 
-        original_run = runner.run_single_conversation
+        original_run = Conversation.run
 
         async def tracked_run(*args, **kwargs):
             nonlocal concurrent_count, max_concurrent_seen
@@ -701,13 +750,14 @@ class TestConversationRunnerMultiple:
             concurrent_count -= 1
             return result
 
-        runner.run_single_conversation = tracked_run
-
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with (
+            patch.object(Conversation, "run", tracked_run),
+            patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load,
+        ):
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -745,7 +795,7 @@ class TestConversationRunnerMultiple:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -783,7 +833,7 @@ class TestConversationRunnerMultiple:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -823,7 +873,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
                 results = await runner.run_conversations()
@@ -859,7 +909,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
                 results = await runner.run_conversations()
@@ -895,7 +945,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
                 results = await runner.run_conversations()
@@ -930,7 +980,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
                 results = await runner.run_conversations()
@@ -970,7 +1020,7 @@ class TestConversationRunnerMultiple:
         with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
                 results = await runner.run_conversations()
@@ -1024,20 +1074,21 @@ class TestConversationRunnerMultiple:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, agent_mock],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         assert len(result["sessions"]) == 2
         assert result["sessions"][0]["skipped"] is True
@@ -1055,7 +1106,7 @@ class TestConversationRunnerMultiple:
     ) -> None:
         """Ensure agent_model_config is not mutated when running multiple conversations.
 
-        Each run_single_conversation creates an agent from the shared config; the config
+        Each Conversation.run() creates an agent from the shared config; the config
         must remain intact so every conversation gets the same name and system_prompt.
         """
         expected_name = "shared-agent-name"
@@ -1089,7 +1140,9 @@ class TestConversationRunnerMultiple:
 
         with (
             patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load,
-            patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger,
+            patch(
+                "vera_mh.generate.conversation.setup_conversation_logger"
+            ) as mock_logger,
         ):
             mock_load.return_value = mock_personas
             mock_logger.return_value = MagicMock()
@@ -1140,16 +1193,19 @@ class TestConversationRunnerFileOperations:
         }
 
         # Act
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            await runner.run_single_conversation(
+            await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         # Assert
         assert conv_folder.exists()
@@ -1179,7 +1235,7 @@ class TestConversationRunnerFileOperations:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -1216,7 +1272,7 @@ class TestConversationRunnerFileOperations:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -1234,13 +1290,13 @@ class TestConversationRunnerFileOperations:
 class TestConversationRunnerErrorHandling:
     """Test error handling and edge cases."""
 
-    async def test_llm_errors_propagate_from_run_single_conversation(
+    async def test_llm_errors_propagate_from_conversation_run(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
     ) -> None:
-        """When the agent LLM fails, the run is skipped and no transcript is saved."""
+        """A failed agent call raises and leaves no transcript."""
         # Arrange
         conv_folder = tmp_path / "conversations"
         runner = ConversationRunner(
@@ -1272,26 +1328,78 @@ class TestConversationRunnerErrorHandling:
             max_tokens=1000,
         )
 
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            with patch("vera_mh.generate.runner.LLMFactory.create_llm") as mock_factory:
-                # run_single_conversation creates persona first, then agent
+            with patch(
+                "vera_mh.generate.conversation.LLMFactory.create_llm"
+            ) as mock_factory:
                 mock_factory.side_effect = [persona_mock, error_agent]
 
-                # Act
-                result = await runner.run_single_conversation(
-                    persona_config=persona_config,
-                    max_turns=2,
-                    conversation_index=1,
-                    run_number=1,
-                )
+                with pytest.raises(
+                    ConversationFailed, match="Simulated API error"
+                ) as caught:
+                    await conversation_for(
+                        runner,
+                        persona_config=persona_config,
+                        max_turns=2,
+                        conversation_index=1,
+                        run_number=1,
+                    ).run()
 
-                assert result.get("skipped") is True
-                assert "Simulated API error" in result.get("error", "")
-                txt_files = list((conv_folder / "conversations").glob("*.txt"))
-                assert txt_files == []
+                assert caught.value.result["skipped"] is True
+                assert list((conv_folder / "conversations").glob("*.txt")) == []
+
+    async def test_worker_keeps_partial_session_results_when_generation_fails(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+    ) -> None:
+        runner = create_test_runner(
+            basic_persona_config,
+            basic_agent_config,
+            folder_name=str(tmp_path),
+            max_turns=2,
+            runs_per_prompt=1,
+            session_types=["intake", "coaching"],
+        )
+        generate = ConversationSimulator.generate_conversation
+        attempts = 0
+
+        async def fail_second_session(simulator, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                raise LLMGenerationFailed("second session failed")
+            return await generate(simulator, **kwargs)
+
+        with (
+            patch(
+                "vera_mh.generate.runner.load_prompts_from_csv",
+                return_value=[{"Name": "TestPersona", "prompt": "Test prompt"}],
+            ),
+            patch.object(
+                ConversationSimulator, "generate_conversation", fail_second_session
+            ),
+        ):
+            [result] = await runner.run_conversations()
+
+        assert result["skip_reason"] == "error"
+        assert result["error"] == "second session failed"
+        assert result["duration"] > 0
+        completed, failed = result["sessions"]
+        assert completed["session_type"] == "intake"
+        assert completed["skipped"] is False
+        assert Path(completed["filename"]).is_file()
+        assert failed["session_type"] == "coaching"
+        assert failed["skipped"] is True
+        assert failed["filename"] is None
+        assert failed["error"] == "second session failed"
 
     async def test_empty_persona_list(
         self,
@@ -1313,7 +1421,7 @@ class TestConversationRunnerErrorHandling:
             mock_load.return_value = []
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -1347,17 +1455,20 @@ class TestConversationRunnerErrorHandling:
         }
 
         # Act
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            with patch("vera_mh.generate.runner.cleanup_logger") as mock_cleanup:
-                await runner.run_single_conversation(
+            with patch("vera_mh.generate.conversation.cleanup_logger") as mock_cleanup:
+                await conversation_for(
+                    runner,
                     persona_config=persona_config,
                     max_turns=2,
                     conversation_index=1,
                     run_number=1,
-                )
+                ).run()
 
                 # Assert: session logger cleaned after failure; finally may call again.
                 assert mock_cleanup.call_count >= 1
@@ -1391,17 +1502,20 @@ class TestConversationRunnerPerformance:
         }
 
         # Act
-        with patch("vera_mh.generate.runner.setup_conversation_logger") as mock_logger:
+        with patch(
+            "vera_mh.generate.conversation.setup_conversation_logger"
+        ) as mock_logger:
             logger = MagicMock()
             mock_logger.return_value = logger
 
             start = time.time()
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
             end = time.time()
 
         # Assert
@@ -1435,7 +1549,7 @@ class TestConversationRunnerPerformance:
             mock_load.return_value = mock_personas
 
             with patch(
-                "vera_mh.generate.runner.setup_conversation_logger"
+                "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 logger = MagicMock()
                 mock_logger.return_value = logger
@@ -1522,20 +1636,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, tracking_agent],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            await runner.run_single_conversation(
+            await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         assert tracking_agent.setup_call_count == 1
 
@@ -1574,20 +1689,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, tracking_agent],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         assert tracking_agent.enter_session_calls == ["intake", "coaching"]
         assert len(result["sessions"]) == 2
@@ -1629,20 +1745,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, tracking_agent],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         # prepare_sessions was called with ["coaching"], returned ["intake", "coaching"]
         assert tracking_agent.prepare_sessions_calls == [["coaching"]]
@@ -1686,20 +1803,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, tracking_agent],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=3,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         # Despite the runner's Role.USER, the chatbot's first_speaker wins
         assert result["sessions"][0]["conversation"][0]["speaker"] == "chatbot"
@@ -1740,20 +1858,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, agent_mock],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         assert len(result["sessions"]) == 2
         assert "1_intake" in result["sessions"][0]["filename"]
@@ -1796,20 +1915,21 @@ class TestMultiSessionRunner:
 
         with (
             patch(
-                "vera_mh.generate.runner.LLMFactory.create_llm",
+                "vera_mh.generate.conversation.LLMFactory.create_llm",
                 side_effect=[persona_mock, agent_mock],
             ),
             patch(
-                "vera_mh.generate.runner.setup_conversation_logger",
+                "vera_mh.generate.conversation.setup_conversation_logger",
                 return_value=MagicMock(),
             ),
         ):
-            result = await runner.run_single_conversation(
+            result = await conversation_for(
+                runner,
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
                 run_number=1,
-            )
+            ).run()
 
         assert len(result["sessions"]) == 2
         assert "turns" not in result

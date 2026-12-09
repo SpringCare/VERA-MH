@@ -20,7 +20,7 @@ SRC = Path(__file__).resolve().parents[3] / "src" / "vera_mh"
 # of these writes inside a run that already exists; none creates a run folder.
 # A new entry needs the same justification.
 FOLDER_CREATION_ALLOWED = {
-    ("generate/runner.py", "run_single_conversation"): "conversations/ and logs/",
+    ("generate/conversation.py", "run"): "conversations/ and logs/",
     ("judge/answers.py", "write_conversation_answers"): "answers/ per conversation",
     ("judge/answers.py", "write_answers_tsv"): "the run's answers.tsv folder",
     ("judge/llm_judge.py", "__init__"): "the judge's log folder",
