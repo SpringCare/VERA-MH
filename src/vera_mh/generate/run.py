@@ -110,7 +110,7 @@ async def run_generation(
 
 async def _run_user_model(
     generation: GenerationConfig,
-    user: ModelSpec,
+    user_model: ModelSpec,
     run_folder: str,
     *,
     max_personas: Optional[int],
@@ -126,7 +126,7 @@ async def _run_user_model(
     )
     persona_names = [persona["Name"] for persona in personas]
     transcripts_dir, _, _ = resolve_conversation_input(run_folder)
-    user_model_config = {**user.extra_params, "model": user.name}
+    user_model_config = {**user_model.extra_params, "model": user_model.name}
     chatbot_model_config = {
         **generation.chatbot.extra_params,
         "model": generation.chatbot.name,
@@ -142,7 +142,7 @@ async def _run_user_model(
     )
     conversation_index = 1
     for persona in personas:
-        for run_number in range(1, user.repeats + 1):
+        for run_number in range(1, user_model.repeats + 1):
             loop.submit(
                 Conversation(
                     persona_name=persona["Name"],

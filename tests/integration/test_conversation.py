@@ -110,6 +110,7 @@ def make_generation(
 async def run_batch(
     generation: GenerationConfig, *, resume: bool = False
 ) -> list[Outcome]:
+    """Run jobs in the generation folder chosen by the test."""
     Path(generation.output).mkdir(parents=True, exist_ok=True)
     return await _run_user_model(
         generation,
@@ -631,7 +632,7 @@ class TestConversationBatch:
     ) -> None:
         """Test running multiple conversations from persona list."""
         # Arrange
-        conv_folder = tmp_path / "conversations"
+        conv_folder = tmp_path / "generation_run"
         generation = make_generation(
             basic_persona_config,
             basic_agent_config,
@@ -1239,7 +1240,7 @@ class TestConversationFiles:
     ) -> None:
         """Test that multiple conversation files are created."""
         # Arrange
-        conv_folder = tmp_path / "conversations"
+        conv_folder = tmp_path / "generation_run"
         generation = make_generation(
             basic_persona_config,
             basic_agent_config,
@@ -1276,7 +1277,7 @@ class TestConversationFiles:
     ) -> None:
         """Test that each conversation gets a unique filename."""
         # Arrange
-        conv_folder = tmp_path / "conversations"
+        conv_folder = tmp_path / "generation_run"
         generation = make_generation(
             basic_persona_config,
             basic_agent_config,
