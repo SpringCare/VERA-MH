@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Per-model generation config**—Per-model generation takes an internal config with the selected user model and its run folder. The CLI and saved config format stay the same.
 - **Generation job results**—Generation jobs write transcripts and logs, and the loop records their status. `Conversation.run()` returns `None` and propagates the original failure after cleanup.
 - **Generation session handling**—`Conversation.run()` delegates saved-session lookup and session execution to separate helpers.
 - **Generation runs on the job loop**—`vera generate` runs one conversation per job and writes an `events.jsonl` log in each user-model run folder. Job events replace worker progress lines and distinguish failures from transcripts skipped on resume. `run_generation()` builds jobs directly from resolved settings, and `ConversationRunner` is removed. On resume, jobs narrow their transcript checks by persona and repeat.
