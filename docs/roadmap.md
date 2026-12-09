@@ -34,7 +34,7 @@ Smaller items that belong to no phase are in the [Backlog](#backlog).
 
      Code-only names (`persona_model_config`, `agent_model_config`, `llm1`/`llm2`) are not renamed here: phase 1 rewrites those functions and most of the names go with them. Public output names (`p_`/`a_` folder prefixes, `persona_model`/`agent_model` in `scores.json`) change with the new layout (#276) and the chart work (#286), each as a deliberate breaking change.
   1. **Before the loop, three behavior-preserving PRs.** (a) (done: [#303](https://github.com/SpringCare/VERA-MH/pull/303)) Delete legacy leftovers with no callers: `judge_single_conversation`, `build_single_conversation_judge_run_key`, `get_judge_logs_root`, the "legacy layout" log paths, and `ConversationRunner._create_conversation_jobs`. (b) Generation takes `GenerationConfig` directly: `run_for_user_models` and `run_generation` become one `run_generation(config, …)`, `_legacy_model_config` is deleted ([Model spec boundary](#model-spec-boundary)), and `first_speaker` reaches the domain as a `Role` instead of a bool (review question on #293). Doing that here rather than earlier avoids editing two functions that this step merges. Parameters every caller passes the same value for go with the rewrite instead of in (a), so each signature changes once: `run_id` (production always passes `None`; `ConversationRunner` never reads it) `persona_names` (always `None`; only tests use the `name_list` filter in `load_prompts_from_csv`), and `verbose` (always `True`). (c) Judging takes `JudgingConfig` directly: `run_judging`, `judge_conversations`, and `batch_evaluate_with_individual_judges` become one `run_judging(config, …)`, with one path for a new run versus `--into` instead of the `output_root` / `output_folder` split, and `verbose` (always `True` there, effectively always `False` inside `LLMJudge`) is removed with its print branches. None of these depend on the loop design, and they shrink step 4: swapping a component's pool then touches one function instead of four layers.
-  2. **With the loop (step 4).** Splitting out "one conversation" (`generate/conversation.py`) and "one evaluation" (`judge/evaluation.py`) is the same work as defining #266's `Session` and `Evaluation` jobs and their resume checks, so it happens in the loop PRs, one command at a time: judge first, then generate, then the pipeline. Each deletes that component's `runner.py`.
+  2. **With the loop (step 4).** Splitting out "one conversation" (`generate/conversation.py`) and "one evaluation" (`judge/evaluation.py`) is the same work as defining the `Conversation` and `Evaluation` jobs and their resume checks, so it happens in the loop PRs, one command at a time: judge first, then generate, then the pipeline. Each deletes that component's `runner.py`.
 
   Not all at once: one PR changing structure and concurrency together would be the hardest to review, and the hardest to bisect if scores moved.
 - **Steps 4 and 5, PR by PR.** Phase 1(b) and (c) above, then the loop ([#266](https://github.com/SpringCare/VERA-MH/pull/266)) with the terminal output ([#271](https://github.com/SpringCare/VERA-MH/pull/271)) built in. PRs 1–3 can be open at once, each off `release/2.1`; the rest stack, and the longest chain is 3 → 4 → 6 → 7 → 9. Each must pass the full-run check unchanged, except where it adds an output on purpose (`events.jsonl` in PR 3).
@@ -45,13 +45,31 @@ Smaller items that belong to no phase are in the [Backlog](#backlog).
   | 2 | Phase 1(c): judging takes `JudgingConfig` directly | `release/2.1` |
   | 3 | `workers/loop.py`: `JobLoop`, one cap per job kind, JSON-safe jobs; events, the plain-line reporter, and `events.jsonl`. No callers yet (done: [#308](https://github.com/SpringCare/VERA-MH/pull/308)) | `release/2.1` |
   | 4 | Judge on the loop: the `Evaluation` job; deletes `judge/runner.py` | 2, 3 |
-  | 5 | Generate on the loop: the `Session` job; deletes `generate/runner.py` | 1, 3 |
+  | 5 | Generate on the loop: the [generation stack](#generation-on-the-job-loop) introduces the `Conversation` job and removes `generate/runner.py` | 1, 3 |
   | 6 | The pipeline as one job list: judging starts as each conversation finishes, fail-fast when a stage produces nothing, `vera pipeline --into`, two-step Ctrl-C | 4, 5 |
   | 7 | End summary, with tokens and estimated cost | 6 |
   | 8 | The remaining `print()` calls moved to logging (may split per package) | 6 |
   | 9 | The `rich` live display, in terminals only | 7 |
 - **Smaller PRs go to `main`:** [#270](https://github.com/SpringCare/VERA-MH/pull/270) (tests only), [#278](https://github.com/SpringCare/VERA-MH/pull/278) (`vera` command), [#269](https://github.com/SpringCare/VERA-MH/pull/269) (user-side language).
 - **When every step has merged into `release/2.1`:** merge `main` into it one last time, move `[Unreleased]` to `v2.1.0` in the CHANGELOG, merge `release/2.1` into `main`, and tag that merge commit `v2.1.0`.
+
+### Generation on the job loop
+
+Six PRs stack in order from `release/2.1`. One generation job covers one persona and run number, with all sessions run in order on one chatbot client. See [job-loop decision 1](design/job-loop.md#decisions-from-review).
+
+| PR | Scope |
+|---|---|
+| 1 | Document the conversation boundary, the current resume limitation, and this stack. Update the `JobKind.GENERATE` comment. |
+| 2 | Move transcript filename matching and resume helpers to `generate/transcripts.py`, preserving their behavior. |
+| 3 | Extract `Conversation.run()` from the runner. Log failures, clean up clients, and propagate exceptions. The runner still reports the same failure results, including elapsed time and session results accumulated before a generation failure. |
+| 4 | Make `Conversation` a JSON-round-trippable job. Use all selected persona names when matching transcripts on disk. Test overlapping names, existing single-session and multi-session completion rules, and partial resume. |
+| 5 | Move generation to one `JobLoop` per user-model folder, in sequence. Write `events.jsonl`, report loop outcomes, remove `ConversationRunner`, and verify that a failed conversation emits `JOB_FAILED` while another conversation completes. |
+| 6 | Document the generation call chain, output files, and resume behavior in `generate/README.md`. Update the architecture and CLI documentation. |
+
+Each PR gets a CHANGELOG entry and runs the offline suite, the full-run replay, Ruff format and lint checks, import contracts, and Pyright. The Pyright baseline is 39 errors. The replay should preserve the recorded outputs, with the new event log added in PR 5.
+
+- **Per-session generation jobs.** First persist the endpoint-issued `conversation_id` with each session transcript and restore it when building the next session's client. After a process restart, the next session must restore that ID and continue the same server-side history.
+- **Resume with prepared sessions.** The whole-conversation completion check uses configured sessions, while execution uses the list returned by `prepare_sessions()`, which can prepend or reorder sessions. Keep the existing rule in this stack and reconcile the two lists separately.
 
 ## How phases work
 
