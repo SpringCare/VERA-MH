@@ -55,6 +55,12 @@ Use [`vera generate --into <run-folder>`](../../../docs/cli.md#continuing-an-int
 with the same generation settings. The invocation preserves the existing run
 record and appends to `events.jsonl`.
 
+When generation fails during a session, earlier sessions' transcripts stay on
+disk. The failed session leaves a diagnostic log if it reached session logging,
+and its `job_failed` event records the error in `events.jsonl`. On `--into`, a
+multi-session conversation skips the sessions already on disk. A single-session
+conversation that failed starts again from its first turn.
+
 - The loop skips complete conversations by matching transcript filenames to
   persona names and repeat numbers. A legacy transcript with no session suffix
   counts as a complete conversation.
