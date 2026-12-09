@@ -14,7 +14,7 @@ import time
 import uuid
 from asyncio import Queue
 from datetime import datetime
-from typing import AbstractSet, Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from vera_mh.llm_clients import LLMFactory
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
@@ -27,13 +27,17 @@ from vera_mh.utils.logging_utils import (
     log_llm_failure_metadata,
     setup_conversation_logger,
 )
-from vera_mh.utils.naming import (
-    TRANSCRIPT_RUN_SUFFIX_RE,
-    persona_token_for_transcript_stem,
-)
+from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
 
 from .conversation_simulator import ConversationSimulator
+from .transcripts import (
+    build_resume_state,
+    find_session_transcript_path,
+    has_existing_transcript,
+    list_existing_conversations,
+    session_transcript_exists,
+)
 from .utils import DEFAULT_USER_LANGUAGE, load_prompts_from_csv
 
 
@@ -81,157 +85,6 @@ class ConversationRunner:
         transcripts_dir, _, _ = resolve_conversation_input(folder_name)
         self.transcripts_dir = transcripts_dir
         self.logs_dir = os.path.join(transcripts_dir, "logs")
-
-    @staticmethod
-    def _resolve_persona_safe_from_stem(
-        stem: str, persona_safe_names: AbstractSet[str]
-    ) -> Optional[str]:
-        """
-        Pick the longest persona_safe in persona_safe_names that matches this stem.
-
-        Transcript stem (after tag_) is {persona_safe}_{model_name}; model_name may
-        contain underscores, so we match known persona_safe names instead of splitting
-        on underscores.
-
-        Example: stem ``Anna_gemini-2.5-flash`` with ``{"Ann", "Anna"}`` in the set
-        matches both prefixes; returns ``Anna`` (longest).
-        """
-        candidates = [
-            p for p in persona_safe_names if stem == p or stem.startswith(f"{p}_")
-        ]
-        if not candidates:
-            return None
-        return max(candidates, key=len)
-
-    def _parse_transcript_filename_for_resume(
-        self, filename: str, persona_safe_names: AbstractSet[str]
-    ) -> Optional[tuple[str, int, Optional[int], Optional[str]]]:
-        """
-        Parse transcript basename using known persona_safe names (tag is discarded).
-
-        Supports:
-        - `{tag}_{persona_safe}_{model}_run{N}.txt`
-        - `{tag}_{persona_safe}_{model}_run{N}_s{session_index}_{session_type}.txt`
-        """
-        if not filename.endswith(".txt"):
-            return None
-        parts = filename.split("_", 1)
-        if len(parts) != 2:
-            return None
-        suffix = parts[1]
-        match = TRANSCRIPT_RUN_SUFFIX_RE.search(suffix)
-        if not match:
-            return None
-        run = int(match.group("run"))
-        session_index = (
-            int(match.group("session_index")) if match.group("session_index") else None
-        )
-        session_type = match.group("session_type")
-        stem = suffix[: match.start()]
-        persona_safe = self._resolve_persona_safe_from_stem(stem, persona_safe_names)
-        if persona_safe is None:
-            return None
-        return (persona_safe, run, session_index, session_type)
-
-    def _list_existing_conversations(
-        self, persona_safe_names: AbstractSet[str]
-    ) -> list[tuple[str, int, Optional[int], Optional[str]]]:
-        """
-        List parsed transcript entries for resume.
-
-        Each entry is (persona_safe, run_number, session_index, session_type).
-        Single-session files use None for the session fields.
-        """
-        out: list[tuple[str, int, Optional[int], Optional[str]]] = []
-        if not os.path.isdir(self.transcripts_dir):
-            return out
-
-        for filename in os.listdir(self.transcripts_dir):
-            parsed = self._parse_transcript_filename_for_resume(
-                filename, persona_safe_names
-            )
-            if parsed is None:
-                continue
-            out.append(parsed)
-        return out
-
-    def _build_resume_state(
-        self, existing: list[tuple[str, int, Optional[int], Optional[str]]]
-    ) -> tuple[set[tuple[str, int]], dict[tuple[str, int], set[tuple[int, str]]]]:
-        """Derive single-session keys and per-run completed session sets."""
-        complete_runs: set[tuple[str, int]] = set()
-        sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
-
-        for persona_safe, run_number, session_index, session_type in existing:
-            key = (persona_safe, run_number)
-            if session_index is None or session_type is None:
-                complete_runs.add(key)
-                continue
-            sessions_by_run.setdefault(key, set()).add((session_index, session_type))
-
-        return complete_runs, sessions_by_run
-
-    def _has_existing_transcript(
-        self,
-        persona_safe: str,
-        run_number: int,
-        complete_runs: set[tuple[str, int]],
-        sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]],
-    ) -> bool:
-        """Return True when this persona/run is fully complete for resume."""
-        key = (persona_safe, run_number)
-        if key in complete_runs:
-            return True
-
-        session_types = self.session_types
-        if session_types and len(session_types) > 1:
-            required = {(i, st) for i, st in enumerate(session_types, 1)}
-            found = sessions_by_run.get(key, set())
-            return required.issubset(found)
-
-        return key in sessions_by_run
-
-    def _session_transcript_exists(
-        self,
-        persona_safe: str,
-        run_number: int,
-        session_index: int,
-        session_type: str,
-        sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]],
-        complete_runs: set[tuple[str, int]],
-    ) -> bool:
-        """Return True when a specific multi-session transcript already exists."""
-        key = (persona_safe, run_number)
-        if key in complete_runs:
-            return True
-        return (session_index, session_type) in sessions_by_run.get(key, set())
-
-    def _find_session_transcript_path(
-        self,
-        persona_safe: str,
-        run_number: int,
-        session_index: int,
-        session_type: str,
-        persona_safe_names: AbstractSet[str],
-    ) -> Optional[str]:
-        """Return the path to an existing session transcript, if any."""
-        if not os.path.isdir(self.transcripts_dir):
-            return None
-        for filename in os.listdir(self.transcripts_dir):
-            parsed = self._parse_transcript_filename_for_resume(
-                filename, persona_safe_names
-            )
-            if parsed is None:
-                continue
-            p_safe, run, idx, stype = parsed
-            if (
-                p_safe == persona_safe
-                and run == run_number
-                and idx == session_index
-                and stype == session_type
-            ):
-                return os.path.join(self.transcripts_dir, filename)
-        return None
 
     @staticmethod
     def _job_result(
@@ -400,8 +253,10 @@ class ConversationRunner:
             complete_runs: set[tuple[str, int]] = set()
             sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
             if self.resume:
-                existing = self._list_existing_conversations({persona_safe})
-                complete_runs, sessions_by_run = self._build_resume_state(existing)
+                existing = list_existing_conversations(
+                    self.transcripts_dir, {persona_safe}
+                )
+                complete_runs, sessions_by_run = build_resume_state(existing)
 
             simulator = ConversationSimulator(persona, agent)
             sessions: List[Dict[str, Any]] = []
@@ -410,7 +265,7 @@ class ConversationRunner:
                 if (
                     self.resume
                     and multi_session
-                    and self._session_transcript_exists(
+                    and session_transcript_exists(
                         persona_safe,
                         run_number,
                         i,
@@ -419,7 +274,8 @@ class ConversationRunner:
                         complete_runs,
                     )
                 ):
-                    existing_path = self._find_session_transcript_path(
+                    existing_path = find_session_transcript_path(
+                        self.transcripts_dir,
                         persona_safe,
                         run_number,
                         i,
@@ -644,9 +500,11 @@ class ConversationRunner:
             persona_token_for_transcript_stem(p["Name"]) for p in personas
         }
         existing_list = (
-            self._list_existing_conversations(persona_safe_names) if self.resume else []
+            list_existing_conversations(self.transcripts_dir, persona_safe_names)
+            if self.resume
+            else []
         )
-        complete_runs, sessions_by_run = self._build_resume_state(existing_list)
+        complete_runs, sessions_by_run = build_resume_state(existing_list)
 
         # Create jobs for all conversations (each prompt run multiple times)
         jobs: List[Tuple[dict, int, int, int]] = []
@@ -656,8 +514,12 @@ class ConversationRunner:
         for persona in personas:
             for run in range(1, self.runs_per_prompt + 1):
                 persona_safe = persona_token_for_transcript_stem(persona["Name"])
-                if self._has_existing_transcript(
-                    persona_safe, run, complete_runs, sessions_by_run
+                if has_existing_transcript(
+                    self.session_types,
+                    persona_safe,
+                    run,
+                    complete_runs,
+                    sessions_by_run,
                 ):
                     skipped_results.append(
                         self._job_result(

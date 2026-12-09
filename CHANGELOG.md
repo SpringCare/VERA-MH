@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Generation transcript matching extracted**—`generate/transcripts.py` holds the filename matching and resume helpers for saved conversations and sessions.
 - **A job's `label` and `group` are read-only**—In the job loop's `Job` protocol (`workers/job.py`) they're now read-only properties, so a job can work them out from its fields instead of storing them. Jobs that store them as plain attributes still fit.
 - **The `Evaluation` job**—`judge/evaluation.py` holds the unit of work judging runs on the job loop: one judge instance judging one conversation, as plain data (conversation and rubric paths, judge model, instance). It is done once its TSV is in the run folder, and when it runs it loads the rubric and the conversation and calls `LLMJudge`.
 - **Run record: `config.json` in every run folder**—Generation, judging, and pooling write the resolved config into each new run folder, with every default written out, the checksum of each input file, and provenance (`vera_version`, `git_commit`, `started_at`), plus `config.json.sha256`. Rerun it with `--config <run>/config.json`; that stops if an input file changed. This is what keeps a short config (see below) reproducible. See [docs/cli.md](docs/cli.md).
