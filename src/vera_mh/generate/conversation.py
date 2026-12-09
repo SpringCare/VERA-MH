@@ -129,7 +129,7 @@ class Conversation:
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
         existing = list_existing_conversations(
-            self.transcripts_dir, self._persona_tokens()
+            self.transcripts_dir, self._normalized_persona_names()
         )
         resume_state = build_resume_state(existing)
         return has_existing_transcript(
@@ -192,9 +192,11 @@ class Conversation:
 
             # Index saved transcripts once for this attempt when resuming.
             persona_safe = persona_token_for_transcript_stem(persona_name)
-            persona_tokens = self._persona_tokens() if self.resume else set()
+            normalized_persona_names = (
+                self._normalized_persona_names() if self.resume else set()
+            )
             existing = (
-                list_existing_conversations(transcripts_dir, persona_tokens)
+                list_existing_conversations(transcripts_dir, normalized_persona_names)
                 if self.resume
                 else []
             )
@@ -223,7 +225,7 @@ class Conversation:
                         run_number,
                         session_index,
                         session_type,
-                        persona_tokens,
+                        normalized_persona_names,
                     )
                     print(
                         f"  Skipping session {session_index}/{session_count} "
@@ -383,7 +385,7 @@ class Conversation:
                     except Exception as e:
                         print(f"Warning: Failed to cleanup LLM: {e}")
 
-    def _persona_tokens(self) -> set[str]:
+    def _normalized_persona_names(self) -> set[str]:
         """Use the full persona set to resolve shared filename prefixes."""
         return {persona_token_for_transcript_stem(name) for name in self.persona_names}
 
