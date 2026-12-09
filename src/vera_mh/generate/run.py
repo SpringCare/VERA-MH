@@ -91,7 +91,7 @@ async def run_generation(
                 generation, user, _record_for_user(run_record, user)
             )
 
-        outcomes = await _run_user_model(
+        outcomes = await run_generation_for_user_model(
             generation,
             user,
             run_folder,
@@ -114,7 +114,7 @@ async def run_generation(
     return run_folders
 
 
-async def _run_user_model(
+async def run_generation_for_user_model(
     generation: GenerationConfig,
     user_model: ModelSpec,
     run_folder: str,

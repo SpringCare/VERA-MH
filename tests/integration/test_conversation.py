@@ -21,7 +21,7 @@ from tests.mocks.mock_llm import MockLLM
 from tests.mocks.run_record import minimal_run_record
 from vera_mh.generate.conversation import Conversation, ConversationFailed
 from vera_mh.generate.conversation_simulator import ConversationSimulator
-from vera_mh.generate.run import _run_user_model, run_generation
+from vera_mh.generate.run import run_generation, run_generation_for_user_model
 from vera_mh.generate.transcripts import list_existing_conversations
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
@@ -113,7 +113,7 @@ async def run_batch(
 ) -> list[Outcome]:
     """Run jobs in the generation folder chosen by the test."""
     Path(generation.output).mkdir(parents=True, exist_ok=True)
-    return await _run_user_model(
+    return await run_generation_for_user_model(
         generation,
         generation.user[0],
         generation.output,
