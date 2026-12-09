@@ -40,7 +40,6 @@ FOLDER_CREATION_ALLOWED = {
 # `datetime.now()` allowed outside `run_started_at`. These measure durations or
 # stamp log lines; none names a run.
 CLOCK_ALLOWED = {
-    ("judge/run.py", "run_judging"): "batch duration",
     ("llm_clients/llm_interface.py", "_set_response_metadata"): "response time",
     ("utils/naming.py", "add_timestamp_to_path"): "comparison chart file names",
     ("utils/run_root.py", "run_started_at"): "the run's one clock read",

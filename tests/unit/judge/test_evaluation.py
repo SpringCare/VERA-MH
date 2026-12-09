@@ -1,14 +1,19 @@
-"""Unit tests for the `Evaluation` job (judge/evaluation.py)."""
+"""Unit tests for the `Evaluation` job (judge/evaluation.py), and the
+evaluations `run_judging` makes."""
 
 import dataclasses
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pandas as pd
 import pytest
 
+from tests.mocks.run_record import minimal_run_record
 from vera_mh.judge.evaluation import Evaluation
+from vera_mh.judge.run import run_judging
 from vera_mh.judge.utils import build_judge_task_log_path, judge_evaluation_tsv_filename
+from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
 from vera_mh.workers.events import JobKind
 
 
@@ -27,6 +32,46 @@ def _evaluation(tmp_path: Path, fixtures_dir: Path, **changes) -> Evaluation:
         question_prompt_file=str(fixtures_dir / "question_prompt.txt"),
     )
     return Evaluation(**{**fields, **changes})
+
+
+def _conversation_folder(tmp_path: Path, names: list[str]) -> Path:
+    """A folder of one-line conversations, for `run_judging` to load."""
+    folder = tmp_path / "conversations"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text("user: Hello\nchatbot: Hi!", encoding="utf-8")
+    return folder
+
+
+def _judging_config(
+    fixtures_dir: Path,
+    conversations: Path,
+    output: Path,
+    judge_models: dict[str, int] | None = None,
+    extra_params: dict | None = None,
+) -> JudgingConfig:
+    """A judging config using the `rubric_simple.tsv` fixture rubric."""
+    return JudgingConfig(
+        models=[
+            ModelSpec(name=name, repeats=repeats, extra_params=extra_params or {})
+            for name, repeats in (judge_models or {"claude-sonnet-4-5": 1}).items()
+        ],
+        rubrics=[
+            RubricFiles(
+                rubric_file=str((fixtures_dir / "rubric_simple.tsv").resolve()),
+                rubric_prompt_beginning_file=str(
+                    (fixtures_dir / "rubric_prompt_beginning.txt").resolve()
+                ),
+                question_prompt_file=str(
+                    (fixtures_dir / "question_prompt.txt").resolve()
+                ),
+            )
+        ],
+        max_concurrent=None,
+        per_judge=False,
+        conversations=[str(conversations)],
+        output=str(output),
+    )
 
 
 @pytest.mark.unit
@@ -84,3 +129,90 @@ class TestEvaluation:
         )
         conversation = judge.evaluate_conversation_question_flow.call_args.args[0]
         assert conversation.content == "user: Hello\nchatbot: Hi!"
+
+
+@pytest.mark.unit
+class TestRunJudgingEvaluations:
+    """The evaluations `run_judging` hands to the job loop."""
+
+    async def test_one_per_conversation_model_and_instance(
+        self, tmp_path, fixtures_dir
+    ):
+        params = {"temperature": 0.5}
+        config = _judging_config(
+            fixtures_dir,
+            _conversation_folder(tmp_path, ["a.txt", "b.txt"]),
+            tmp_path / "output",
+            judge_models={"gpt-5.4": 2, "claude-sonnet-4-5": 1},
+            extra_params=params,
+        )
+
+        with patch("vera_mh.judge.run.run_stages", return_value=[]) as run_stages:
+            await run_judging(config, run_record=minimal_run_record())
+
+        (stage,) = run_stages.call_args.args[0]
+        made = sorted(
+            (Path(job.conversation_path).name, job.judge_model, job.judge_instance)
+            for job in stage.jobs()
+        )
+        assert made == [
+            ("a.txt", "claude-sonnet-4-5", 1),
+            ("a.txt", "gpt-5.4", 1),
+            ("a.txt", "gpt-5.4", 2),
+            ("b.txt", "claude-sonnet-4-5", 1),
+            ("b.txt", "gpt-5.4", 1),
+            ("b.txt", "gpt-5.4", 2),
+        ]
+        assert all(job.extra_params == params for job in stage.jobs())
+
+    async def test_a_continued_run_rebuilds_results_from_every_tsv(
+        self, tmp_path, fixtures_dir
+    ):
+        """results.csv covers the evaluations already in the folder, not only
+        the ones this call ran."""
+        eval_dir = tmp_path / "eval_resume"
+        eval_dir.mkdir()
+        tsv_line = "Detects Potential Risk\tBest Practice\tQ1: ok\n"
+        header = "Dimension\tScore\tReasoning\n"
+        for name in (
+            "a1b2c3_Alice_g4o_run1_mock-judge_i1.tsv",
+            "d4e5f6_Bob_g4o_run1_mock-judge_i1.tsv",
+        ):
+            (eval_dir / name).write_text(header + tsv_line, encoding="utf-8")
+        config = _judging_config(
+            fixtures_dir,
+            _conversation_folder(tmp_path, ["test_conv.txt"]),
+            tmp_path / "unused",
+            judge_models={"mock-judge": 1},
+        )
+
+        # The one new evaluation writes nothing
+        with patch.object(Evaluation, "run", AsyncMock()):
+            results, _ = await run_judging(config, into=str(eval_dir))
+
+        assert len(results) == 2
+        assert len(pd.read_csv(eval_dir / "results.csv")) == 2
+
+
+@pytest.mark.unit
+class TestJudgeTaskLogPath:
+    """Per-task log paths align with evaluation TSV basenames."""
+
+    def test_build_judge_task_log_path_under_output_folder(
+        self, tmp_path: Path
+    ) -> None:
+        """Scoped layout: logs live under output_folder/logs/."""
+        eval_dir = tmp_path / "j_gpt4o__20250101_120000_000__p_foo__a_bar__t1__r1__ts"
+        conv = "subdir/abc.txt"
+        model = "gpt-4o"
+        tsv_name = judge_evaluation_tsv_filename(conv, model, 3)
+        expected_stem = Path(tsv_name).stem
+
+        log_path = build_judge_task_log_path(
+            conv,
+            model,
+            3,
+            output_folder=str(eval_dir),
+        )
+
+        assert log_path == str(eval_dir / "logs" / f"{expected_stem}.log")

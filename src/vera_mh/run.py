@@ -7,8 +7,8 @@ each stage for its first jobs, runs them all under the caps the stages set, and
 then lets each stage finish (judging writes `results.csv`, say). The CLI never
 calls the loop; stages never create one.
 
-Nothing calls `run_stages` yet: each stage joins as it moves onto the loop
-(judging first). Design: docs/design/job-loop.md.
+Judging runs on it (`judge/run.py`); generation joins next. Design:
+docs/design/job-loop.md.
 """
 
 from __future__ import annotations
