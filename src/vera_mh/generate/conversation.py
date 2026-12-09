@@ -21,13 +21,14 @@ from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
+from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
     build_resume_state,
     find_session_transcript_path,
     has_existing_transcript,
-    list_existing_conversations,
+    saved_transcripts_for,
     session_transcript_exists,
 )
 
@@ -128,15 +129,22 @@ class Conversation:
 
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
-        existing = list_existing_conversations(
-            self.transcripts_dir, self._normalized_persona_names()
+        # A new run never reuses transcripts. Only --into resumes.
+        if not self.resume:
+            return False
+
+        persona_safe = persona_token_for_transcript_stem(self.persona_name)
+        existing = saved_transcripts_for(
+            self.transcripts_dir,
+            self._normalized_persona_names(),
+            persona_safe=persona_safe,
+            run_number=self.run_number,
         )
-        resume_state = build_resume_state(existing)
         return has_existing_transcript(
             self.session_types,
-            persona_token_for_transcript_stem(self.persona_name),
+            persona_safe,
             self.run_number,
-            state=resume_state,
+            state=build_resume_state(existing),
         )
 
     def follow_ups(self) -> list[Job]:
@@ -190,14 +198,20 @@ class Conversation:
             session_count = len(prepared_sessions)
             multi_session = session_count > 1
 
-            # Index saved transcripts once for this attempt when resuming.
+            # Recheck disk before resuming the individual sessions of this job.
+            resume_sessions = self.resume and multi_session
             persona_safe = persona_token_for_transcript_stem(persona_name)
             normalized_persona_names = (
-                self._normalized_persona_names() if self.resume else set()
+                self._normalized_persona_names() if resume_sessions else set()
             )
             existing = (
-                list_existing_conversations(transcripts_dir, normalized_persona_names)
-                if self.resume
+                saved_transcripts_for(
+                    transcripts_dir,
+                    normalized_persona_names,
+                    persona_safe=persona_safe,
+                    run_number=run_number,
+                )
+                if resume_sessions
                 else []
             )
             resume_state = build_resume_state(existing)
@@ -208,16 +222,12 @@ class Conversation:
 
             for session_index, session_type in enumerate(prepared_sessions, 1):
                 # Keep the existing transcript and skip generation for this session.
-                if (
-                    self.resume
-                    and multi_session
-                    and session_transcript_exists(
-                        persona_safe,
-                        run_number,
-                        session_index,
-                        session_type,
-                        state=resume_state,
-                    )
+                if resume_sessions and session_transcript_exists(
+                    persona_safe,
+                    run_number,
+                    session_index,
+                    session_type,
+                    state=resume_state,
                 ):
                     existing_path = find_session_transcript_path(
                         transcripts_dir,
@@ -358,7 +368,7 @@ class Conversation:
 
             return self._result(sessions, time.time() - start_time)
 
-        except ConversationFailed:
+        except ConversationFailed, ReporterError:
             raise
         except Exception as exc:
             end_time = time.time()

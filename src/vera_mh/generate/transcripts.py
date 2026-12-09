@@ -79,19 +79,29 @@ def _parse_transcript_filename_for_resume(
     )
 
 
-def list_existing_conversations(
-    transcripts_dir: str, persona_safe_names: AbstractSet[str]
+def saved_transcripts_for(
+    transcripts_dir: str,
+    persona_safe_names: AbstractSet[str],
+    *,
+    persona_safe: str,
+    run_number: int,
 ) -> list[SavedTranscript]:
-    """List saved transcripts. Unnumbered files have no session fields."""
+    """Find saved transcripts for one persona and repeat."""
     out: list[SavedTranscript] = []
     if not os.path.isdir(transcripts_dir):
         return out
 
+    persona_marker = f"_{persona_safe}_"
     for filename in os.listdir(transcripts_dir):
-        parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
-        if parsed is None:
+        if persona_marker not in filename:
             continue
-        out.append(parsed)
+        parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
+        if (
+            parsed is not None
+            and parsed.persona_safe == persona_safe
+            and parsed.run_number == run_number
+        ):
+            out.append(parsed)
     return out
 
 
@@ -158,7 +168,10 @@ def find_session_transcript_path(
     """Return the path to an existing session transcript, if any."""
     if not os.path.isdir(transcripts_dir):
         return None
+    persona_marker = f"_{persona_safe}_"
     for filename in os.listdir(transcripts_dir):
+        if persona_marker not in filename:
+            continue
         parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
         if parsed is None:
             continue

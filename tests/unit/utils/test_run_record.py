@@ -145,9 +145,12 @@ def test_a_missing_input_stops_a_rerun(tmp_path: Path) -> None:
 
 def test_each_user_model_folder_records_only_its_own_model(tmp_path: Path) -> None:
     """Rerunning one folder's record repeats that folder, not its siblings."""
-    runner = AsyncMock()
-    runner.run_conversations.return_value = []
-    with patch.object(generation_domain, "ConversationRunner", return_value=runner):
+    with (
+        patch.object(
+            generation_domain.JobLoop, "run", new_callable=AsyncMock, return_value=[]
+        ),
+        patch.object(generation_domain, "load_prompts_from_csv", return_value=[]),
+    ):
         vera.main(
             ["generate", "-c", "gpt-5", "-u", "claude-sonnet-5", "gpt-4o"]
             + ["--target", "SI", "-o", str(tmp_path)]
@@ -219,9 +222,12 @@ async def test_generation_writes_the_record_with_the_folder_time(
     """The record's start time and the folder name come from one clock read."""
     run_config = _run_config(tmp_path, user=[_model("claude-sonnet-5")])
     record = build_run_record(run_config)
-    runner = AsyncMock()
-    runner.run_conversations.return_value = []
-    with patch.object(generation_domain, "ConversationRunner", return_value=runner):
+    with (
+        patch.object(
+            generation_domain.JobLoop, "run", new_callable=AsyncMock, return_value=[]
+        ),
+        patch.object(generation_domain, "load_prompts_from_csv", return_value=[]),
+    ):
         await generation_domain.run_generation(
             run_config.generation,  # type: ignore[arg-type]
             max_personas=None,

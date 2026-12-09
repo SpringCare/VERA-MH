@@ -67,7 +67,7 @@ When the run finishes, its outputs are compared:
 - transcripts and judge answers, with the saved run's files;
 - everything else, with `expected/`.
 
-Absolute paths, timestamps, and the random filename tags are ignored. Logs and charts aren't compared.
+Absolute paths, timestamps, and the random filename tags are ignored. The replay compares the recorded outputs. Tests for the job loop check the event log separately because it records timings and execution order.
 
 ## What a failure means
 

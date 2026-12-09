@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Generation runs on the job loop**—`vera generate` runs one conversation per job and writes an `events.jsonl` log in each user-model run folder. Job events replace worker progress lines and distinguish failures from transcripts skipped on resume. `run_generation()` builds jobs directly from resolved settings, and `ConversationRunner` is removed. On resume, jobs narrow their transcript checks by persona and repeat.
 - **Conversation jobs**—Generation conversations now have job metadata and a completion check. They carry the full persona list so resuming distinguishes persona names that share a filename prefix.
 - **Conversation generation extracted**—`generate/conversation.py` runs one persona and repeat across its sessions. It propagates failures after cleanup so a scheduler can record them, and the current runner keeps its session results and failure summary.
 - **Generation transcript matching extracted**—`generate/transcripts.py` holds the filename matching and resume helpers for saved conversations and sessions.
