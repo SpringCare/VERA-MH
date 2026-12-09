@@ -72,30 +72,39 @@ class Conversation:
 
     The user and chatbot clients are created in run() and reused across all
     sessions so providers can keep conversation state between sessions.
+
+    Attributes:
+        persona_name: Persona name used in transcript filenames and results.
+        persona_prompt: System prompt for the user-side model.
+        run_number: Repeat number for this persona, used in filenames.
+        conversation_index: Position across all persona runs, used in results.
+        persona_model_config: Resolved user-side model ID and provider options.
+        agent_model_config: Resolved chatbot model ID and provider options.
+            It can also specify the client name and system prompt.
+        max_turns: Maximum number of turns per session.
+        max_total_words: Per-session word limit, or None for no limit.
+        first_speaker: Default opening role. The chatbot can override it.
+        session_types: Requested session order, or None for the chatbot default.
+        folder_name: Generation run folder.
+        transcripts_dir: Resolved transcript output and resume lookup directory.
+        logs_dir: Resolved directory for per-session logs, including failures.
+        resume: Whether to check for saved transcripts before running a session.
     """
 
-    # Persona identity, user-side instructions, and position in the batch.
     persona_name: str
     persona_prompt: str
-    run_number: int  # Repeat number for this persona, used in filenames.
-    conversation_index: int  # Position across all persona runs, used in results.
-
-    # Resolved model IDs and provider options. The chatbot config can also
-    # specify the client name and system prompt.
+    run_number: int
+    conversation_index: int
     persona_model_config: Dict[str, Any]
     agent_model_config: Dict[str, Any]
-
-    # Per-session limits, fallback first speaker, and requested session order.
     max_turns: int
-    max_total_words: Optional[int]  # None means no word limit.
-    first_speaker: Role  # A chatbot can override this for a session.
-    session_types: Optional[List[str]]  # None uses the chatbot's default.
-
-    # The runner resolves these paths for both nested and legacy flat runs.
-    folder_name: str  # Generation run folder.
-    transcripts_dir: str  # Transcript destination and resume lookup directory.
-    logs_dir: str  # Per-session logs, including failures.
-    resume: bool  # Check saved transcripts before running a session.
+    max_total_words: Optional[int]
+    first_speaker: Role
+    session_types: Optional[List[str]]
+    folder_name: str
+    transcripts_dir: str
+    logs_dir: str
+    resume: bool
 
     async def run(self) -> Dict[str, Any]:
         """Generate the sessions in order and return the conversation result.
