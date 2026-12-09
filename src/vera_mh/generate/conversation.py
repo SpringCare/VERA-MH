@@ -116,10 +116,6 @@ class Conversation:
     resume: bool
     kind: JobKind = JobKind.GENERATE
 
-    def __post_init__(self) -> None:
-        # JSON represents the job kind as a string.
-        self.kind = JobKind(self.kind)
-
     @property
     def label(self) -> str:
         """Identify this persona and repeat in job events."""

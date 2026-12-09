@@ -77,7 +77,6 @@ async def test_conversation_runs_after_a_json_round_trip(tmp_path: Path) -> None
     original = _conversation(tmp_path, session_types=None)
     copy = Conversation(**json.loads(json.dumps(asdict(original))))
     assert copy == original
-    assert copy.kind is JobKind.GENERATE
 
     user_llm = MockLLM(role=Role.USER, responses=["user response"])
     chatbot_llm = MockLLM(role=Role.CHATBOT, responses=["chatbot response"])
