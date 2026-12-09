@@ -307,7 +307,10 @@ class Conversation:
         normalized_persona_names: set[str],
         resume_state: ResumeState,
     ) -> Dict[str, Any] | None:
-        """Return the skipped result for a session with a saved transcript."""
+        """Print a skip message and return the skipped-session result.
+
+        Return None when the session needs to run.
+        """
         if not session_transcript_exists(
             persona_safe,
             self.run_number,
@@ -354,7 +357,10 @@ class Conversation:
         earlier_sessions: List[Dict[str, Any]],
         conversation_start: float,
     ) -> Dict[str, Any]:
-        """Generate, log, and save the session after the chatbot enters it."""
+        """Run one session with the conversation's existing clients.
+
+        The caller enters the session first. Write one transcript on success.
+        """
         user_llm = simulator.persona
         chatbot_llm = simulator.agent
         user_model_name = self.user_model_config["model"]
