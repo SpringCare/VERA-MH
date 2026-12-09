@@ -47,6 +47,7 @@ def conversation_for(
 ) -> Conversation:
     return Conversation(
         persona_name=persona_config["name"],
+        persona_names=[persona_config["name"]],
         persona_prompt=persona_config["prompt"],
         run_number=run_number,
         conversation_index=conversation_index,
@@ -54,7 +55,7 @@ def conversation_for(
         chatbot_model_config=runner.agent_model_config,
         max_turns=max_turns,
         max_total_words=runner.max_total_words,
-        first_speaker=runner.first_speaker,
+        first_speaker=runner.first_speaker.value,
         session_types=runner.session_types,
         folder_name=runner.folder_name,
         transcripts_dir=runner.transcripts_dir,
@@ -1035,27 +1036,16 @@ class TestConversationRunnerMultiple:
         basic_persona_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume with partial multi-session work runs only missing sessions."""
+        """Resume skips only transcripts belonging to the matching persona."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake_path = (
-            conv_folder / "abc123_Persona1_mock-persona-model_run1_s1_intake.txt"
-        )
+        intake_path = conv_folder / "abc123_Ann_mock-persona-model_run1_s1_intake.txt"
         intake_path.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
 
-        agent_mock = MockLLM(
-            name="agent",
-            role=Role.CHATBOT,
-            responses=["reply"] * 10,
-            model_name="mock-agent-model",
+        other_session = (
+            conv_folder / "dec456_Ann_Marie_mock-persona-model_run1_s2_coaching.txt"
         )
-        persona_mock = MockLLM(
-            name="persona",
-            role=Role.USER,
-            responses=["hi"] * 10,
-            model_name="mock-persona-model",
-        )
-
+        other_session.write_text("user: other persona\n", encoding="utf-8")
         runner = ConversationRunner(
             persona_model_config=basic_persona_config,
             agent_model_config={"model": "mock-agent-model", "name": "agent"},
@@ -1065,37 +1055,28 @@ class TestConversationRunnerMultiple:
             resume=True,
             session_types=["intake", "coaching"],
         )
-        persona_config = {
-            "model": "mock-persona-model",
-            "prompt": "Test prompt",
-            "name": "Persona1",
-            "run": 1,
-        }
 
-        with (
-            patch(
-                "vera_mh.generate.conversation.LLMFactory.create_llm",
-                side_effect=[persona_mock, agent_mock],
-            ),
-            patch(
-                "vera_mh.generate.conversation.setup_conversation_logger",
-                return_value=MagicMock(),
-            ),
+        with patch(
+            "vera_mh.generate.runner.load_prompts_from_csv",
+            return_value=[
+                {"Name": "Ann", "prompt": "Ann prompt"},
+                {"Name": "Ann_Marie", "prompt": "Ann Marie prompt"},
+            ],
         ):
-            result = await conversation_for(
-                runner,
-                persona_config=persona_config,
-                max_turns=2,
-                conversation_index=1,
-                run_number=1,
-            ).run()
+            results = await runner.run_conversations()
 
+        result = next(result for result in results if result["llm1_prompt"] == "Ann")
         assert len(result["sessions"]) == 2
         assert result["sessions"][0]["skipped"] is True
         assert result["sessions"][0]["skip_reason"] == "existing"
         assert result["sessions"][0]["filename"] == str(intake_path)
         assert result["sessions"][1]["skipped"] is False
         assert result["sessions"][1]["turns"] > 0
+        other_result = next(
+            result for result in results if result["llm1_prompt"] == "Ann_Marie"
+        )
+        assert other_result["sessions"][0]["skipped"] is False
+        assert other_result["sessions"][1]["filename"] == str(other_session)
 
     async def test_agent_config_not_mutated_across_concurrent_conversations(
         self,

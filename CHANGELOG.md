@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Conversation jobs**—Generation conversations now have job metadata and a completion check. They carry the full persona list so resuming distinguishes persona names that share a filename prefix.
 - **Conversation generation extracted**—`generate/conversation.py` runs one persona and repeat across its sessions. It propagates failures after cleanup so a scheduler can record them, and the current runner keeps its session results and failure summary.
 - **Generation transcript matching extracted**—`generate/transcripts.py` holds the filename matching and resume helpers for saved conversations and sessions.
 - **A job's `label` and `group` are read-only**—In the job loop's `Job` protocol (`workers/job.py`) they're now read-only properties, so a job can work them out from its fields instead of storing them. Jobs that store them as plain attributes still fit.

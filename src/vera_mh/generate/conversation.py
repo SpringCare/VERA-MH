@@ -19,11 +19,14 @@ from vera_mh.utils.logging_utils import (
 )
 from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
+from vera_mh.workers.events import JobKind
+from vera_mh.workers.job import Job
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
     build_resume_state,
     find_session_transcript_path,
+    has_existing_transcript,
     list_existing_conversations,
     session_transcript_exists,
 )
@@ -79,6 +82,7 @@ class Conversation:
 
     Attributes:
         persona_name: Persona name used in transcript filenames and results.
+        persona_names: Names of all selected personas, used to match filenames.
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
         conversation_index: Position across all persona runs, used in results.
@@ -87,15 +91,18 @@ class Conversation:
             It can also specify the client name and system prompt.
         max_turns: Maximum number of turns per session.
         max_total_words: Per-session word limit, or None for no limit.
-        first_speaker: Default opening role. The chatbot can override it.
+        first_speaker: Default opening role as a config string. The chatbot
+            can override it.
         session_types: Requested session order, or None for the chatbot default.
         folder_name: Generation run folder.
         transcripts_dir: Resolved transcript output and resume lookup directory.
         logs_dir: Resolved directory for per-session logs, including failures.
         resume: Whether to check for saved transcripts before running a session.
+        kind: Job kind used for events and the generation concurrency cap.
     """
 
     persona_name: str
+    persona_names: list[str]
     persona_prompt: str
     run_number: int
     conversation_index: int
@@ -103,12 +110,46 @@ class Conversation:
     chatbot_model_config: Dict[str, Any]
     max_turns: int
     max_total_words: Optional[int]
-    first_speaker: Role
+    first_speaker: str
     session_types: Optional[List[str]]
     folder_name: str
     transcripts_dir: str
     logs_dir: str
     resume: bool
+    kind: JobKind = JobKind.GENERATE
+
+    def __post_init__(self) -> None:
+        # JSON represents the job kind as a string.
+        self.kind = JobKind(self.kind)
+
+    @property
+    def label(self) -> str:
+        """Identify this persona and repeat in job events."""
+        user_model_name = self.user_model_config["model"]
+        return f"{user_model_name} {self.persona_name} run {self.run_number}"
+
+    @property
+    def group(self) -> str:
+        """Generation uses one cap for all its jobs."""
+        return ""
+
+    def done(self) -> bool:
+        """Check completion with the configured sessions and legacy filename rules."""
+        existing = list_existing_conversations(
+            self.transcripts_dir, self._persona_tokens()
+        )
+        complete_runs, sessions_by_run = build_resume_state(existing)
+        return has_existing_transcript(
+            self.session_types,
+            persona_token_for_transcript_stem(self.persona_name),
+            self.run_number,
+            complete_runs,
+            sessions_by_run,
+        )
+
+    def follow_ups(self) -> list[Job]:
+        """Standalone generation schedules no follow-up jobs."""
+        return []
 
     async def run(self) -> Dict[str, Any]:
         """Generate the sessions in order and return the conversation result.
@@ -160,9 +201,10 @@ class Conversation:
             persona_safe = persona_token_for_transcript_stem(persona_name)
             complete_runs: set[tuple[str, int]] = set()
             sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
+            persona_tokens = self._persona_tokens() if self.resume else set()
             if self.resume:
                 existing = list_existing_conversations(
-                    self.transcripts_dir, {persona_safe}
+                    self.transcripts_dir, persona_tokens
                 )
                 complete_runs, sessions_by_run = build_resume_state(existing)
 
@@ -190,7 +232,7 @@ class Conversation:
                         run_number,
                         session_index,
                         session_type,
-                        {persona_safe},
+                        persona_tokens,
                     )
                     print(
                         f"  Skipping session {session_index}/{session_count} "
@@ -221,7 +263,7 @@ class Conversation:
                 await chatbot_llm.enter_session(session_type)
 
                 # A chatbot may set who opens each of its sessions.
-                first_speaker = chatbot_llm.first_speaker or self.first_speaker
+                first_speaker = chatbot_llm.first_speaker or Role(self.first_speaker)
 
                 session_stem = (
                     f"{filename_base}_s{session_index}_{session_type}"
@@ -349,6 +391,10 @@ class Conversation:
                         await llm.cleanup()
                     except Exception as e:
                         print(f"Warning: Failed to cleanup LLM: {e}")
+
+    def _persona_tokens(self) -> set[str]:
+        """Use the full persona set to resolve shared filename prefixes."""
+        return {persona_token_for_transcript_stem(name) for name in self.persona_names}
 
     def _create_chatbot(self) -> LLMInterface:
         """Pass provider options separately from the explicit client fields."""

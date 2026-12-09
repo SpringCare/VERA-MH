@@ -77,6 +77,7 @@ class ConversationRunner:
         queue: Queue,
         results: List[Dict[str, Any]],
         total_jobs: int,
+        persona_names: list[str],
     ) -> None:
         """Worker that processes conversation generation jobs from a queue."""
         while True:
@@ -94,6 +95,7 @@ class ConversationRunner:
                 )
                 conversation = Conversation(
                     persona_name=persona_config["name"],
+                    persona_names=persona_names,
                     persona_prompt=persona_config["prompt"],
                     max_turns=max_turns,
                     conversation_index=conversation_index,
@@ -101,7 +103,7 @@ class ConversationRunner:
                     user_model_config=self.persona_model_config,
                     chatbot_model_config=self.agent_model_config,
                     max_total_words=self.max_total_words,
-                    first_speaker=self.first_speaker,
+                    first_speaker=self.first_speaker.value,
                     session_types=self.session_types,
                     folder_name=self.folder_name,
                     transcripts_dir=self.transcripts_dir,
@@ -144,8 +146,9 @@ class ConversationRunner:
             user_language=self.user_language,
             max_personas=self.max_personas,
         )
+        persona_names = [persona["Name"] for persona in personas]
         persona_safe_names = {
-            persona_token_for_transcript_stem(p["Name"]) for p in personas
+            persona_token_for_transcript_stem(name) for name in persona_names
         }
         existing_list = (
             list_existing_conversations(self.transcripts_dir, persona_safe_names)
@@ -225,7 +228,9 @@ class ConversationRunner:
 
         results: List[Dict[str, Any]] = []
         workers = [
-            asyncio.create_task(self._worker(i, queue, results, total_jobs))
+            asyncio.create_task(
+                self._worker(i, queue, results, total_jobs, persona_names)
+            )
             for i in range(num_workers)
         ]
         await asyncio.gather(*workers)
