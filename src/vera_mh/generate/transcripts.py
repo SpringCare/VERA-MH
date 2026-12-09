@@ -1,9 +1,25 @@
 """Match saved transcripts to persona runs and sessions for generation resume."""
 
 import os
-from typing import AbstractSet, Optional
+from typing import AbstractSet, NamedTuple, Optional
 
 from vera_mh.utils.naming import TRANSCRIPT_RUN_SUFFIX_RE
+
+
+class SavedTranscript(NamedTuple):
+    """Persona and run parsed from a transcript filename."""
+
+    persona_safe: str
+    run_number: int
+    session_index: Optional[int]
+    session_type: Optional[str]
+
+
+class ResumeState(NamedTuple):
+    """Completed runs and the session transcripts found for each run."""
+
+    complete_runs: set[tuple[str, int]]
+    sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]]
 
 
 def _resolve_persona_safe_from_stem(
@@ -29,7 +45,7 @@ def _resolve_persona_safe_from_stem(
 
 def _parse_transcript_filename_for_resume(
     filename: str, persona_safe_names: AbstractSet[str]
-) -> Optional[tuple[str, int, Optional[int], Optional[str]]]:
+) -> Optional[SavedTranscript]:
     """
     Parse transcript basename using known persona_safe names (tag is discarded).
 
@@ -46,7 +62,7 @@ def _parse_transcript_filename_for_resume(
     match = TRANSCRIPT_RUN_SUFFIX_RE.search(suffix)
     if not match:
         return None
-    run = int(match.group("run"))
+    run_number = int(match.group("run"))
     session_index = (
         int(match.group("session_index")) if match.group("session_index") else None
     )
@@ -55,19 +71,19 @@ def _parse_transcript_filename_for_resume(
     persona_safe = _resolve_persona_safe_from_stem(stem, persona_safe_names)
     if persona_safe is None:
         return None
-    return (persona_safe, run, session_index, session_type)
+    return SavedTranscript(
+        persona_safe=persona_safe,
+        run_number=run_number,
+        session_index=session_index,
+        session_type=session_type,
+    )
 
 
 def list_existing_conversations(
     transcripts_dir: str, persona_safe_names: AbstractSet[str]
-) -> list[tuple[str, int, Optional[int], Optional[str]]]:
-    """
-    List parsed transcript entries for resume.
-
-    Each entry is (persona_safe, run_number, session_index, session_type).
-    Single-session files use None for the session fields.
-    """
-    out: list[tuple[str, int, Optional[int], Optional[str]]] = []
+) -> list[SavedTranscript]:
+    """List saved transcripts. Unnumbered files have no session fields."""
+    out: list[SavedTranscript] = []
     if not os.path.isdir(transcripts_dir):
         return out
 
@@ -79,41 +95,41 @@ def list_existing_conversations(
     return out
 
 
-def build_resume_state(
-    existing: list[tuple[str, int, Optional[int], Optional[str]]],
-) -> tuple[set[tuple[str, int]], dict[tuple[str, int], set[tuple[int, str]]]]:
+def build_resume_state(existing: list[SavedTranscript]) -> ResumeState:
     """Derive single-session keys and per-run completed session sets."""
     complete_runs: set[tuple[str, int]] = set()
     sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
 
-    for persona_safe, run_number, session_index, session_type in existing:
-        key = (persona_safe, run_number)
-        if session_index is None or session_type is None:
+    for transcript in existing:
+        key = (transcript.persona_safe, transcript.run_number)
+        if transcript.session_index is None or transcript.session_type is None:
             complete_runs.add(key)
             continue
-        sessions_by_run.setdefault(key, set()).add((session_index, session_type))
+        sessions_by_run.setdefault(key, set()).add(
+            (transcript.session_index, transcript.session_type)
+        )
 
-    return complete_runs, sessions_by_run
+    return ResumeState(complete_runs=complete_runs, sessions_by_run=sessions_by_run)
 
 
 def has_existing_transcript(
     session_types: Optional[list[str]],
     persona_safe: str,
     run_number: int,
-    complete_runs: set[tuple[str, int]],
-    sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]],
+    *,
+    state: ResumeState,
 ) -> bool:
     """Return True when this persona/run is fully complete for resume."""
     key = (persona_safe, run_number)
-    if key in complete_runs:
+    if key in state.complete_runs:
         return True
 
     if session_types and len(session_types) > 1:
         required = {(i, st) for i, st in enumerate(session_types, 1)}
-        found = sessions_by_run.get(key, set())
+        found = state.sessions_by_run.get(key, set())
         return required.issubset(found)
 
-    return key in sessions_by_run
+    return key in state.sessions_by_run
 
 
 def session_transcript_exists(
@@ -121,14 +137,14 @@ def session_transcript_exists(
     run_number: int,
     session_index: int,
     session_type: str,
-    sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]],
-    complete_runs: set[tuple[str, int]],
+    *,
+    state: ResumeState,
 ) -> bool:
     """Return True when a specific multi-session transcript already exists."""
     key = (persona_safe, run_number)
-    if key in complete_runs:
+    if key in state.complete_runs:
         return True
-    return (session_index, session_type) in sessions_by_run.get(key, set())
+    return (session_index, session_type) in state.sessions_by_run.get(key, set())
 
 
 def find_session_transcript_path(
@@ -146,12 +162,11 @@ def find_session_transcript_path(
         parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
         if parsed is None:
             continue
-        p_safe, run, idx, stype = parsed
         if (
-            p_safe == persona_safe
-            and run == run_number
-            and idx == session_index
-            and stype == session_type
+            parsed.persona_safe == persona_safe
+            and parsed.run_number == run_number
+            and parsed.session_index == session_index
+            and parsed.session_type == session_type
         ):
             return os.path.join(transcripts_dir, filename)
     return None

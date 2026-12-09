@@ -1,7 +1,7 @@
 """What a job is, what can happen to one, and how it reports from inside.
 
-`JobLoop` (workers/loop.py) runs jobs; generation and judging define them: one
-session of a conversation, or one evaluation.
+`JobLoop` (workers/loop.py) runs jobs. Generation and judging define them as
+one conversation or one evaluation, respectively.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ class Status(StrEnum):
 
 
 class Job(Protocol):
-    """One unit of work: one session of a conversation, or one evaluation.
+    """One unit of work: one conversation or one evaluation.
 
     Keep jobs plain data, with JSON-safe fields, so they could be sent to an
     external queue one day (job-loop.md, decision 7).
@@ -48,8 +48,8 @@ class Job(Protocol):
         """Is this job's output already on disk?"""
         ...
 
-    async def run(self) -> None:
-        """Do the work and write the output."""
+    async def run(self) -> object:
+        """Do the work and write the output. The loop ignores the return value."""
         ...
 
     def follow_ups(self) -> list[Job]:

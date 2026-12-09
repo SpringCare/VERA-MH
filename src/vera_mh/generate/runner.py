@@ -8,7 +8,6 @@ the user-facing CLI contract or resolve config files and target manifests.
 """
 
 import asyncio
-import os
 from asyncio import Queue
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -69,7 +68,6 @@ class ConversationRunner:
         # transcripts_dir (e.g. p_run/conversations/), not folder_name.
         transcripts_dir, _, _ = resolve_conversation_input(folder_name)
         self.transcripts_dir = transcripts_dir
-        self.logs_dir = os.path.join(transcripts_dir, "logs")
 
     async def _worker(
         self,
@@ -77,6 +75,7 @@ class ConversationRunner:
         queue: Queue,
         results: List[Dict[str, Any]],
         total_jobs: int,
+        persona_names: list[str],
     ) -> None:
         """Worker that processes conversation generation jobs from a queue."""
         while True:
@@ -94,6 +93,7 @@ class ConversationRunner:
                 )
                 conversation = Conversation(
                     persona_name=persona_config["name"],
+                    persona_names=persona_names,
                     persona_prompt=persona_config["prompt"],
                     max_turns=max_turns,
                     conversation_index=conversation_index,
@@ -101,11 +101,9 @@ class ConversationRunner:
                     user_model_config=self.persona_model_config,
                     chatbot_model_config=self.agent_model_config,
                     max_total_words=self.max_total_words,
-                    first_speaker=self.first_speaker,
+                    first_speaker=self.first_speaker.value,
                     session_types=self.session_types,
-                    folder_name=self.folder_name,
                     transcripts_dir=self.transcripts_dir,
-                    logs_dir=self.logs_dir,
                     resume=self.resume,
                 )
                 result = await conversation.run()
@@ -144,15 +142,16 @@ class ConversationRunner:
             user_language=self.user_language,
             max_personas=self.max_personas,
         )
+        persona_names = [persona["Name"] for persona in personas]
         persona_safe_names = {
-            persona_token_for_transcript_stem(p["Name"]) for p in personas
+            persona_token_for_transcript_stem(name) for name in persona_names
         }
         existing_list = (
             list_existing_conversations(self.transcripts_dir, persona_safe_names)
             if self.resume
             else []
         )
-        complete_runs, sessions_by_run = build_resume_state(existing_list)
+        resume_state = build_resume_state(existing_list)
 
         # Create jobs for all conversations (each prompt run multiple times)
         jobs: List[Tuple[dict, int, int, int]] = []
@@ -166,8 +165,7 @@ class ConversationRunner:
                     self.session_types,
                     persona_safe,
                     run,
-                    complete_runs,
-                    sessions_by_run,
+                    state=resume_state,
                 ):
                     skipped_results.append(
                         conversation_result(
@@ -225,7 +223,9 @@ class ConversationRunner:
 
         results: List[Dict[str, Any]] = []
         workers = [
-            asyncio.create_task(self._worker(i, queue, results, total_jobs))
+            asyncio.create_task(
+                self._worker(i, queue, results, total_jobs, persona_names)
+            )
             for i in range(num_workers)
         ]
         await asyncio.gather(*workers)

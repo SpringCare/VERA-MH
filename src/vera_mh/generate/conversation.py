@@ -19,11 +19,14 @@ from vera_mh.utils.logging_utils import (
 )
 from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
+from vera_mh.workers.events import JobKind
+from vera_mh.workers.job import Job
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
     build_resume_state,
     find_session_transcript_path,
+    has_existing_transcript,
     list_existing_conversations,
     session_transcript_exists,
 )
@@ -79,6 +82,7 @@ class Conversation:
 
     Attributes:
         persona_name: Persona name used in transcript filenames and results.
+        persona_names: Names of all selected personas, used to match filenames.
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
         conversation_index: Position across all persona runs, used in results.
@@ -87,15 +91,17 @@ class Conversation:
             It can also specify the client name and system prompt.
         max_turns: Maximum number of turns per session.
         max_total_words: Per-session word limit, or None for no limit.
-        first_speaker: Default opening role. The chatbot can override it.
+        first_speaker: Default opening role as a config string. The chatbot
+            can override it.
         session_types: Requested session order, or None for the chatbot default.
-        folder_name: Generation run folder.
-        transcripts_dir: Resolved transcript output and resume lookup directory.
-        logs_dir: Resolved directory for per-session logs, including failures.
+        transcripts_dir: Transcript directory resolved once for the run.
+            Per-session logs go in its logs subdirectory.
         resume: Whether to check for saved transcripts before running a session.
+        kind: Job kind used for events and the generation concurrency cap.
     """
 
     persona_name: str
+    persona_names: list[str]
     persona_prompt: str
     run_number: int
     conversation_index: int
@@ -103,12 +109,39 @@ class Conversation:
     chatbot_model_config: Dict[str, Any]
     max_turns: int
     max_total_words: Optional[int]
-    first_speaker: Role
+    first_speaker: str
     session_types: Optional[List[str]]
-    folder_name: str
     transcripts_dir: str
-    logs_dir: str
     resume: bool
+    kind: JobKind = JobKind.GENERATE
+
+    @property
+    def label(self) -> str:
+        """Identify this persona and repeat in job events."""
+        user_model_name = self.user_model_config["model"]
+        return f"{user_model_name} {self.persona_name} run {self.run_number}"
+
+    @property
+    def group(self) -> str:
+        """Generation uses one cap for all its jobs."""
+        return ""
+
+    def done(self) -> bool:
+        """Check completion with the configured sessions and legacy filename rules."""
+        existing = list_existing_conversations(
+            self.transcripts_dir, self._normalized_persona_names()
+        )
+        resume_state = build_resume_state(existing)
+        return has_existing_transcript(
+            self.session_types,
+            persona_token_for_transcript_stem(self.persona_name),
+            self.run_number,
+            state=resume_state,
+        )
+
+    def follow_ups(self) -> list[Job]:
+        """Standalone generation schedules no follow-up jobs."""
+        return []
 
     async def run(self) -> Dict[str, Any]:
         """Generate the sessions in order and return the conversation result.
@@ -127,9 +160,10 @@ class Conversation:
         filename_base = (
             f"{tag}_{persona_name}_{user_model_name}{workflow_part}_run{run_number}"
         )
-        os.makedirs(self.folder_name, exist_ok=True)
-        os.makedirs(self.transcripts_dir, exist_ok=True)
-        os.makedirs(self.logs_dir, exist_ok=True)
+        transcripts_dir = self.transcripts_dir
+        logs_dir = os.path.join(transcripts_dir, "logs")
+        os.makedirs(transcripts_dir, exist_ok=True)
+        os.makedirs(logs_dir, exist_ok=True)
 
         logger: Optional[logging.Logger] = None
         user_llm: Optional[LLMInterface] = None
@@ -158,13 +192,15 @@ class Conversation:
 
             # Index saved transcripts once for this attempt when resuming.
             persona_safe = persona_token_for_transcript_stem(persona_name)
-            complete_runs: set[tuple[str, int]] = set()
-            sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
-            if self.resume:
-                existing = list_existing_conversations(
-                    self.transcripts_dir, {persona_safe}
-                )
-                complete_runs, sessions_by_run = build_resume_state(existing)
+            normalized_persona_names = (
+                self._normalized_persona_names() if self.resume else set()
+            )
+            existing = (
+                list_existing_conversations(transcripts_dir, normalized_persona_names)
+                if self.resume
+                else []
+            )
+            resume_state = build_resume_state(existing)
 
             # Reuse the simulator and its clients across the prepared sessions.
             simulator = ConversationSimulator(user_llm, chatbot_llm)
@@ -180,17 +216,16 @@ class Conversation:
                         run_number,
                         session_index,
                         session_type,
-                        sessions_by_run,
-                        complete_runs,
+                        state=resume_state,
                     )
                 ):
                     existing_path = find_session_transcript_path(
-                        self.transcripts_dir,
+                        transcripts_dir,
                         persona_safe,
                         run_number,
                         session_index,
                         session_type,
-                        {persona_safe},
+                        normalized_persona_names,
                     )
                     print(
                         f"  Skipping session {session_index}/{session_count} "
@@ -221,7 +256,7 @@ class Conversation:
                 await chatbot_llm.enter_session(session_type)
 
                 # A chatbot may set who opens each of its sessions.
-                first_speaker = chatbot_llm.first_speaker or self.first_speaker
+                first_speaker = chatbot_llm.first_speaker or Role(self.first_speaker)
 
                 session_stem = (
                     f"{filename_base}_s{session_index}_{session_type}"
@@ -229,10 +264,10 @@ class Conversation:
                     else filename_base
                 )
                 session_logger = setup_conversation_logger(
-                    log_filename=session_stem, log_dir=self.logs_dir
+                    log_filename=session_stem, log_dir=logs_dir
                 )
                 logger = session_logger
-                log_path = os.path.join(self.logs_dir, f"{session_stem}.log")
+                log_path = os.path.join(logs_dir, f"{session_stem}.log")
                 log_conversation_start(
                     logger=session_logger,
                     llm1_model_str=user_model_name,
@@ -305,14 +340,14 @@ class Conversation:
                 )
 
                 output_filename = f"{session_stem}.txt"
-                simulator.save_conversation(output_filename, self.transcripts_dir)
+                simulator.save_conversation(output_filename, transcripts_dir)
                 sessions.append(
                     {
                         "index": session_index,
                         "session_type": session_type,
                         "turns": len(conversation),
                         "conversation": conversation,
-                        "filename": os.path.join(self.transcripts_dir, output_filename),
+                        "filename": os.path.join(transcripts_dir, output_filename),
                         "log_file": log_path,
                         "duration": session_time,
                         "early_termination": session_early_term,
@@ -349,6 +384,10 @@ class Conversation:
                         await llm.cleanup()
                     except Exception as e:
                         print(f"Warning: Failed to cleanup LLM: {e}")
+
+    def _normalized_persona_names(self) -> set[str]:
+        """Use the full persona set to resolve shared filename prefixes."""
+        return {persona_token_for_transcript_stem(name) for name in self.persona_names}
 
     def _create_chatbot(self) -> LLMInterface:
         """Pass provider options separately from the explicit client fields."""
