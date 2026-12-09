@@ -1579,7 +1579,7 @@ class TestErrorHandlingAndCoverage:
         async def no_jobs_run(*args, **kwargs):
             return []
 
-        with patch("vera_mh.judge.run.run_stages", no_jobs_run):
+        with patch.object(JobLoop, "run", no_jobs_run):
             conv_folder = tmp_path / "conversations"
             conv_folder.mkdir()
             (conv_folder / "test.txt").write_text("user: hi\nchatbot: hello")

@@ -14,20 +14,21 @@ conventions out of the domain.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from vera_mh.run import run_stages
 from vera_mh.utils.config_schema import JudgingConfig
 from vera_mh.utils.conversation_layout import resolve_conversation_input
+from vera_mh.utils.debug import is_debug
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
-from vera_mh.workers.job import Job, Outcome, Status
+from vera_mh.workers.job import Outcome, Status
+from vera_mh.workers.loop import JobLoop
+from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
 
 from .answers import conversation_answers_dir, write_answers_tsv
 from .evaluation import Evaluation
@@ -119,48 +120,28 @@ async def run_judging(
         f"🔍 Judging {len(conversations)} conversations: {len(evaluations)} evaluations"
     )
 
-    stage = JudgingStage(
-        evaluations=evaluations,
-        max_concurrent=config.max_concurrent,
-        cap_per_group=config.per_judge,
-        folder=output_folder,
-        question_order=rubric_config.question_order,
-        personas=list(config.personas),
-        persona_annotation_columns=list(config.persona_annotation_columns),
+    loop = JobLoop(
+        {JobKind.JUDGE: config.max_concurrent},
+        # --per-judge: each judge model gets the cap on its own
+        cap_per_group={JobKind.JUDGE} if config.per_judge else set(),
+        reporters=[
+            PlainLineReporter(verbose=is_debug()),
+            EventsFileReporter(Path(output_folder) / "events.jsonl"),
+        ],
+        stage="judge",
     )
-    outcomes = await run_stages([stage])
+    for evaluation in evaluations:
+        loop.submit(evaluation)
+    outcomes = await loop.run()
 
+    results = _write_results(
+        output_folder,
+        rubric_config.question_order,
+        list(config.personas),
+        list(config.persona_annotation_columns),
+    )
     _print_summary(outcomes, output_folder)
-    return stage.results, output_folder
-
-
-@dataclass
-class JudgingStage:
-    """Judging as a stage of a run (see `run.py`): the evaluations to run, and
-    writing `results.csv` and `answers.tsv` once they've all ended."""
-
-    evaluations: List[Evaluation]
-    max_concurrent: Optional[int]  # None or 0: no limit
-    cap_per_group: bool  # True with --per-judge: one cap per judge model
-    folder: str  # the evaluation run folder
-    question_order: List[str]  # the rubric's questions, for answers.tsv
-    personas: List[str]
-    persona_annotation_columns: List[str]
-
-    kind: JobKind = JobKind.JUDGE
-    results: List[Dict[str, Any]] = field(default_factory=list)  # set by `finish`
-
-    def jobs(self) -> List[Job]:
-        jobs: List[Job] = list(self.evaluations)
-        return jobs
-
-    def finish(self, outcomes: List[Outcome]) -> None:
-        self.results = _write_results(
-            self.folder,
-            self.question_order,
-            self.personas,
-            self.persona_annotation_columns,
-        )
+    return results, output_folder
 
 
 def _create_run_folder(

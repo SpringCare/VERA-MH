@@ -299,7 +299,7 @@ The Python packages live in one package, `src/vera_mh/`; import them as `vera_mh
 |----------------|------|-------------|
 | `vera_cli/` | One cohesive adapter per command plus shared config/target helpers | `generate.py`, `judge.py`, `config.py`, `targets.py` |
 | `generate/` | Simulation, turns, batch runner (pure core; handler owns I/O) | `conversation_simulator.py`, `runner.py` |
-| `judge/` | Rubric navigation, LLM judge, improvement reporting (pure core; handler owns I/O) | `question_navigator.py`, `llm_judge.py`, `scripts/summarize_results.py` |
+| `judge/` | Rubric navigation, LLM judge, improvement reporting (pure core; handler owns I/O) | `run.py`, `evaluation.py`, `llm_judge.py`, `question_navigator.py`, `scripts/summarize_results.py`; how they fit: [judge/README.md](../src/vera_mh/judge/README.md) |
 | `score/` | Aggregation, visualization, pooling, chatbot comparison — split out of `judge/` | `run.py`, `aggregate.py`, `viz.py`, `pool.py`, `compare.py`, `utils.py` |
 | `workers/` | Shared queue protocol, worker pool, job dispatch | `queue.py`, `job_context.py` |
 | `llm_clients/` | Provider plugin registry; providers self-register, factory resolves by prefix | `llm_interface.py`, `llm_factory.py` |

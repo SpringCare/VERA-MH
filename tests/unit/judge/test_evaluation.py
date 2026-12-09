@@ -15,6 +15,7 @@ from vera_mh.judge.run import run_judging
 from vera_mh.judge.utils import build_judge_task_log_path, judge_evaluation_tsv_filename
 from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
 from vera_mh.workers.events import JobKind
+from vera_mh.workers.loop import JobLoop
 
 
 def _evaluation(tmp_path: Path, fixtures_dir: Path, **changes) -> Evaluation:
@@ -147,13 +148,14 @@ class TestRunJudgingEvaluations:
             extra_params=params,
         )
 
-        with patch("vera_mh.judge.run.run_stages", return_value=[]) as run_stages:
+        # Catch what goes to the loop, and run none of it
+        submitted = []
+        with patch.object(JobLoop, "submit", lambda loop, job: submitted.append(job)):
             await run_judging(config, run_record=minimal_run_record())
 
-        (stage,) = run_stages.call_args.args[0]
         made = sorted(
             (Path(job.conversation_path).name, job.judge_model, job.judge_instance)
-            for job in stage.jobs()
+            for job in submitted
         )
         assert made == [
             ("a.txt", "claude-sonnet-4-5", 1),
@@ -163,7 +165,7 @@ class TestRunJudgingEvaluations:
             ("b.txt", "gpt-5.4", 1),
             ("b.txt", "gpt-5.4", 2),
         ]
-        assert all(job.extra_params == params for job in stage.jobs())
+        assert all(job.extra_params == params for job in submitted)
 
     async def test_a_continued_run_rebuilds_results_from_every_tsv(
         self, tmp_path, fixtures_dir
