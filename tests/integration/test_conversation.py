@@ -28,7 +28,7 @@ from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Outcome, Status
-from vera_mh.workers.loop import JobLoop
+from vera_mh.workers.loop import JobLoop, ReporterError
 
 
 def make_conversation(
@@ -1447,6 +1447,42 @@ class TestConversationErrors:
             1,
             0,
         )
+
+    async def test_reporter_error_stops_generation(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+    ) -> None:
+        generation = make_generation(
+            basic_persona_config,
+            basic_agent_config,
+            folder_name=str(tmp_path),
+            max_turns=2,
+            runs_per_prompt=1,
+        )
+        record = minimal_run_record()
+        record["generation"] = generation.to_dict()
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[{"Name": "TestPersona", "prompt": "Test prompt"}],
+            ),
+            patch.object(
+                ConversationSimulator,
+                "generate_conversation",
+                side_effect=ReporterError("event reporter failed"),
+            ),
+            pytest.RaisesGroup(
+                pytest.RaisesExc(ReporterError, match="event reporter failed")
+            ),
+        ):
+            await run_generation(generation, max_personas=None, run_record=record)
+
+        (run_folder,) = tmp_path.iterdir()
+        events = (run_folder / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        assert [json.loads(line)["type"] for line in events] == ["job_started"]
 
     async def test_empty_persona_list(
         self,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import os
+import shlex
 import sys
 from collections import Counter
 from pathlib import Path
@@ -102,7 +103,10 @@ async def run_generation(
         if counts[Status.SKIPPED]:
             message += f" ({counts[Status.SKIPPED]} skipped)"
         if counts[Status.FAILED]:
-            message += f" ({counts[Status.FAILED]} failed)"
+            message += (
+                f" ({counts[Status.FAILED]} failed: rerun with "
+                f"`--into {shlex.quote(run_folder)}` to continue)"
+            )
         print(message)
         run_folders.append(run_folder)
     return run_folders
