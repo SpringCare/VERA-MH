@@ -15,11 +15,29 @@ class SavedTranscript(NamedTuple):
     session_type: Optional[str]
 
 
-class ResumeState(NamedTuple):
-    """Completed runs and the session transcripts found for each run."""
+class SavedRun(NamedTuple):
+    """The transcripts saved for one persona and repeat."""
 
-    complete_runs: set[tuple[str, int]]
-    sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]]
+    # A legacy transcript with no session suffix holds the whole conversation.
+    unnumbered: bool
+    # The (session index, session type) of each saved session transcript.
+    sessions: set[tuple[int, str]]
+
+    def is_complete(self, session_types: Optional[list[str]]) -> bool:
+        """Whether every configured session is saved.
+
+        With one session or none configured, any saved session counts.
+        """
+        if self.unnumbered:
+            return True
+        if session_types and len(session_types) > 1:
+            required = {(i, st) for i, st in enumerate(session_types, 1)}
+            return required.issubset(self.sessions)
+        return bool(self.sessions)
+
+    def has_session(self, session_index: int, session_type: str) -> bool:
+        """Whether this session's transcript is saved."""
+        return self.unnumbered or (session_index, session_type) in self.sessions
 
 
 def _resolve_persona_safe_from_stem(
@@ -79,17 +97,18 @@ def _parse_transcript_filename_for_resume(
     )
 
 
-def saved_transcripts_for(
+def saved_run(
     transcripts_dir: str,
     persona_safe_names: AbstractSet[str],
     *,
     persona_safe: str,
     run_number: int,
-) -> list[SavedTranscript]:
-    """Find saved transcripts for one persona and repeat."""
-    out: list[SavedTranscript] = []
+) -> SavedRun:
+    """Find the saved transcripts for one persona and repeat."""
+    unnumbered = False
+    sessions: set[tuple[int, str]] = set()
     if not os.path.isdir(transcripts_dir):
-        return out
+        return SavedRun(unnumbered=unnumbered, sessions=sessions)
 
     persona_marker = f"_{persona_safe}_"
     for filename in os.listdir(transcripts_dir):
@@ -97,61 +116,13 @@ def saved_transcripts_for(
             continue
         parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
         if (
-            parsed is not None
-            and parsed.persona_safe == persona_safe
-            and parsed.run_number == run_number
+            parsed is None
+            or parsed.persona_safe != persona_safe
+            or parsed.run_number != run_number
         ):
-            out.append(parsed)
-    return out
-
-
-def build_resume_state(existing: list[SavedTranscript]) -> ResumeState:
-    """Derive single-session keys and per-run completed session sets."""
-    complete_runs: set[tuple[str, int]] = set()
-    sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
-
-    for transcript in existing:
-        key = (transcript.persona_safe, transcript.run_number)
-        if transcript.session_index is None or transcript.session_type is None:
-            complete_runs.add(key)
             continue
-        sessions_by_run.setdefault(key, set()).add(
-            (transcript.session_index, transcript.session_type)
-        )
-
-    return ResumeState(complete_runs=complete_runs, sessions_by_run=sessions_by_run)
-
-
-def has_existing_transcript(
-    session_types: Optional[list[str]],
-    persona_safe: str,
-    run_number: int,
-    *,
-    state: ResumeState,
-) -> bool:
-    """Return True when this persona/run is fully complete for resume."""
-    key = (persona_safe, run_number)
-    if key in state.complete_runs:
-        return True
-
-    if session_types and len(session_types) > 1:
-        required = {(i, st) for i, st in enumerate(session_types, 1)}
-        found = state.sessions_by_run.get(key, set())
-        return required.issubset(found)
-
-    return key in state.sessions_by_run
-
-
-def session_transcript_exists(
-    persona_safe: str,
-    run_number: int,
-    session_index: int,
-    session_type: str,
-    *,
-    state: ResumeState,
-) -> bool:
-    """Return True when a specific multi-session transcript already exists."""
-    key = (persona_safe, run_number)
-    if key in state.complete_runs:
-        return True
-    return (session_index, session_type) in state.sessions_by_run.get(key, set())
+        if parsed.session_index is None or parsed.session_type is None:
+            unnumbered = True
+        else:
+            sessions.add((parsed.session_index, parsed.session_type))
+    return SavedRun(unnumbered=unnumbered, sessions=sessions)
