@@ -9,6 +9,7 @@ See the [CLI reference](../../../docs/cli.md#vera-generate) for inputs and flags
 ```text
 vera generate
   → run_generation()
+  → run_generation_for_user_model()
   → JobLoop
   → Conversation.run()
   → ConversationSimulator
@@ -16,9 +17,10 @@ vera generate
 ```
 
 1. The CLI resolves the target, inputs, model settings, and flags into a
-   `GenerationConfig`. [`run_generation()`](run.py) uses that config to load
-   personas and create or reopen one run folder per user model.
-2. [`JobLoop`](../workers/loop.py) runs a [`Conversation`](conversation.py) job
+   `GenerationConfig`. [`run_generation()`](run.py) creates or reopens one run
+   folder per user model and builds a `GenerationRunConfig` for each folder.
+2. `run_generation_for_user_model()` loads the personas and submits jobs to the
+   [`JobLoop`](../workers/loop.py). The loop runs a [`Conversation`](conversation.py) job
    for every selected persona and repeat. The user-model folders run in
    sequence, with `--max-concurrent` limiting conversations within each folder.
    All jobs in a run receive the same resolved transcript directory.
@@ -33,6 +35,17 @@ client. For example, `EndpointLLM` keeps a `conversation_id` on the client and
 uses it to continue the same server-side history. Separate session jobs would
 need to save that ID and restore it in the next job. See [decision 1 in the job
 loop design](../../../docs/design/job-loop.md#decisions-from-review).
+
+## Generation data types
+
+| Type | What it represents |
+|---|---|
+| [`GenerationConfig`](../utils/config_schema.py) | The resolved request for the generation command, including all selected user models. |
+| [`ModelSpec`](../utils/config_schema.py) | A model ID, repeat count, and provider settings. |
+| [`GenerationRunConfig`](run.py) | The internal inputs for one folder, including the selected user model, the chatbot, the persona file, and whether to resume. The saved `config.json` uses the command's config schema. |
+| [`Conversation`](conversation.py) | A job for one persona and repeat, with the settings needed to run all its sessions. |
+| [`ConversationTurn`](conversation_turn.py) | One speaker's input and response, plus logging and termination data. |
+| [`SavedTranscript` and `ResumeState`](transcripts.py) | The persona, repeat, and session parsed from a filename, and the saved runs and sessions used for resume checks. |
 
 ## Output files
 
