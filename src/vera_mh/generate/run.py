@@ -1,8 +1,8 @@
 """Main application entry point for one resolved generation invocation.
 
-This module owns run-level setup and validation, then delegates conversation
-execution to ``ConversationRunner``. CLI parsing, defaults, and target/config
-resolution belong outside the generation domain.
+This module owns run-level setup and validation, then submits conversations
+to the job loop. CLI parsing, defaults, and target/config resolution belong
+outside the generation domain.
 """
 
 from __future__ import annotations
@@ -10,19 +10,27 @@ from __future__ import annotations
 import copy
 import os
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
+from vera_mh.utils.conversation_layout import resolve_conversation_input
+from vera_mh.utils.debug import is_debug
 from vera_mh.utils.naming import (
     build_generation_run_folder_name,
     model_token_for_run_folder,
     parse_generation_run_folder_name,
 )
-from vera_mh.utils.role import Role
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
+from vera_mh.workers.events import JobKind
+from vera_mh.workers.job import Outcome, Status
+from vera_mh.workers.loop import JobLoop
+from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
 
-from .runner import ConversationRunner
+from .conversation import Conversation
+from .utils import load_prompts_from_csv
 
 
 async def run_generation(
@@ -80,40 +88,81 @@ async def run_generation(
                 generation, user, _record_for_user(run_record, user)
             )
 
-        runner = ConversationRunner(
-            # The runner still takes each model as a dict of its settings, with
-            # the model under "model"; it goes with the job loop. Only the
-            # chatbot's carries `name`: the runner splats the user's dict
-            # straight into `LLMFactory.create_llm`, where a `name` key would
-            # collide with the persona name it passes.
-            persona_model_config={**user.extra_params, "model": user.name},
-            agent_model_config={
-                **generation.chatbot.extra_params,
-                "model": generation.chatbot.name,
-                "name": generation.chatbot.name,
-            },
-            max_turns=generation.turns,
-            runs_per_prompt=user.repeats,
-            folder_name=run_folder,
-            max_concurrent=generation.max_concurrent,
-            max_total_words=generation.max_total_words,
+        outcomes = await _run_user_model(
+            generation,
+            user,
+            run_folder,
             max_personas=max_personas,
-            first_speaker=Role(generation.first_speaker),
-            session_types=generation.sessions,
             resume=into is not None,
-            persona_prompt_path=generation.personas[0],
-            persona_context_template_path=generation.persona_context_template,
-            user_language=generation.user_language,
         )
-        results = await runner.run_conversations()
-
-        skipped = sum(1 for result in results if result.get("skipped"))
-        message = f"✅ Generated {len(results) - skipped} conversations → {run_folder}/"
-        if skipped:
-            message += f" ({skipped} skipped)"
+        counts = Counter(outcome.status for outcome in outcomes)
+        message = (
+            f"✅ Generated {counts[Status.FINISHED]} conversations → {run_folder}/"
+        )
+        if counts[Status.SKIPPED]:
+            message += f" ({counts[Status.SKIPPED]} skipped)"
+        if counts[Status.FAILED]:
+            message += f" ({counts[Status.FAILED]} failed)"
         print(message)
         run_folders.append(run_folder)
     return run_folders
+
+
+async def _run_user_model(
+    generation: GenerationConfig,
+    user: ModelSpec,
+    run_folder: str,
+    *,
+    max_personas: Optional[int],
+    resume: bool,
+) -> list[Outcome]:
+    """Submit the jobs for one resolved user model and run folder."""
+    personas = load_prompts_from_csv(
+        None,
+        prompt_path=generation.personas[0],
+        persona_context_template_path=generation.persona_context_template,
+        user_language=generation.user_language,
+        max_personas=max_personas,
+    )
+    persona_names = [persona["Name"] for persona in personas]
+    transcripts_dir, _, _ = resolve_conversation_input(run_folder)
+    user_model_config = {**user.extra_params, "model": user.name}
+    chatbot_model_config = {
+        **generation.chatbot.extra_params,
+        "model": generation.chatbot.name,
+        "name": generation.chatbot.name,
+    }
+    loop = JobLoop(
+        {JobKind.GENERATE: generation.max_concurrent},
+        reporters=[
+            PlainLineReporter(verbose=is_debug()),
+            EventsFileReporter(Path(run_folder) / "events.jsonl"),
+        ],
+        stage="generate",
+    )
+    conversation_index = 1
+    for persona in personas:
+        for run_number in range(1, user.repeats + 1):
+            loop.submit(
+                Conversation(
+                    persona_name=persona["Name"],
+                    persona_names=persona_names,
+                    persona_prompt=persona["prompt"],
+                    run_number=run_number,
+                    conversation_index=conversation_index,
+                    user_model_config=user_model_config,
+                    chatbot_model_config=chatbot_model_config,
+                    max_turns=generation.turns,
+                    max_total_words=generation.max_total_words,
+                    first_speaker=generation.first_speaker,
+                    session_types=generation.sessions,
+                    transcripts_dir=transcripts_dir,
+                    resume=resume,
+                )
+            )
+            conversation_index += 1
+
+    return await loop.run()
 
 
 def _check_run_folder_matches(

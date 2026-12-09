@@ -12,7 +12,6 @@ import pytest
 import vera_mh.generate.run as generation_domain
 from vera_mh import cli as vera
 from vera_mh.utils.config_schema import InvocationConfig, ModelSpec
-from vera_mh.utils.role import Role
 from vera_mh.vera_cli import (
     config as cli_config,
 )
@@ -273,13 +272,18 @@ def test_generation_hands_the_resolved_config_to_the_domain() -> None:
     assert run_generation.await_args.kwargs["into"] is None
 
 
-def test_each_user_model_gets_one_conversation_runner(tmp_path: Path) -> None:
+def test_each_user_model_gets_one_job_loop(tmp_path: Path) -> None:
     manifest = _write_target(tmp_path, persona_count=2)
-    runner = AsyncMock()
-    runner.run_conversations.return_value = []
-    with patch.object(
-        generation_domain, "ConversationRunner", return_value=runner
-    ) as runner_class:
+    with (
+        patch.object(
+            generation_domain.JobLoop, "run", autospec=True, return_value=[]
+        ) as run_loop,
+        patch.object(
+            generation_domain,
+            "load_prompts_from_csv",
+            return_value=[{"Name": "Example", "prompt": "Play Example"}],
+        ) as load_prompts,
+    ):
         vera.main(
             [
                 "generate",
@@ -301,18 +305,20 @@ def test_each_user_model_gets_one_conversation_runner(tmp_path: Path) -> None:
             ]
         )
 
-    assert runner_class.call_count == 2
-    first, second = (call.kwargs for call in runner_class.call_args_list)
-    assert [first["runs_per_prompt"], second["runs_per_prompt"]] == [2, 3]
-    assert first["persona_model_config"] == {"model": "claude-sonnet-5"}
-    assert second["persona_model_config"] == {"model": "gpt-4o"}
-    assert first["agent_model_config"] == {"model": "gpt-5", "name": "gpt-5"}
-    assert first["first_speaker"] == Role.CHATBOT
-    assert first["session_types"] == ["intake", "coaching"]
-    assert first["max_personas"] == 1
-    assert first["resume"] is False
-    # Only the first persona file is used; see `run_generation`.
-    assert first["persona_prompt_path"] == str(
+    assert run_loop.await_count == 2
+    first, second = (call.args[0] for call in run_loop.await_args_list)
+    assert [len(first.jobs), len(second.jobs)] == [2, 3]
+    assert [job.run_number for job in first.jobs] == [1, 2]
+    assert [job.run_number for job in second.jobs] == [1, 2, 3]
+    assert first.jobs[0].user_model_config == {"model": "claude-sonnet-5"}
+    assert second.jobs[0].user_model_config == {"model": "gpt-4o"}
+    assert first.jobs[0].chatbot_model_config == {"model": "gpt-5", "name": "gpt-5"}
+    assert first.jobs[0].first_speaker == "chatbot"
+    assert first.jobs[0].session_types == ["intake", "coaching"]
+    assert first.jobs[0].resume is False
+    assert load_prompts.call_count == 2
+    assert load_prompts.call_args.kwargs["max_personas"] == 1
+    assert load_prompts.call_args.kwargs["prompt_path"] == str(
         (manifest.parent / "personas_0.tsv").resolve()
     )
 

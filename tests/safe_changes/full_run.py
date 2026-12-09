@@ -643,14 +643,14 @@ def outputs(output: Path, work: Path) -> dict[str, str]:
     """Every compared output under `output`, keyed by a stable name.
 
     Folder names lose their timestamps and files their random tags; contents lose
-    the work folder's and the repository's paths, and timestamps. Logs and charts
-    aren't compared.
+    the work folder's and the repository's paths, and timestamps. Logs, charts,
+    and job events are checked separately from replay outputs.
     """
     found: dict[str, str] = {}
     for path in sorted(output.rglob("*")):
         if not _compared(path):
             continue
-        if "logs" in path.parts or path.suffix == ".png":
+        if "logs" in path.parts or path.suffix == ".png" or path.name == "events.jsonl":
             continue
         if path.name == "pool_metadata.json":  # paths and a creation time only
             continue

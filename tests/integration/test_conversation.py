@@ -1,4 +1,4 @@
-"""Integration tests for ConversationRunner.
+"""Integration tests for conversation generation.
 
 Tests the full workflow of running conversations including file I/O,
 logging, and batch processing with real file operations.
@@ -6,9 +6,11 @@ logging, and batch processing with real file operations.
 
 import asyncio
 import copy
+import json
 import logging
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
@@ -16,49 +18,105 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
+from tests.mocks.run_record import minimal_run_record
 from vera_mh.generate.conversation import Conversation, ConversationFailed
 from vera_mh.generate.conversation_simulator import ConversationSimulator
-from vera_mh.generate.runner import ConversationRunner
+from vera_mh.generate.run import _run_user_model, run_generation
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
+from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
+from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.role import Role
+from vera_mh.workers.events import JobKind
+from vera_mh.workers.job import Outcome, Status
+from vera_mh.workers.loop import JobLoop
 
 
-def create_test_runner(
-    persona_config: Dict[str, Any],
-    agent_config: Dict[str, Any],
-    **kwargs: Dict[str, Any],
-) -> ConversationRunner:
-    """Helper to create runner with copied configs (no shared mutation)."""
-    runner = ConversationRunner(
-        persona_model_config=copy.deepcopy(persona_config),
-        agent_model_config=copy.deepcopy(agent_config),
-        **kwargs,
-    )
-    return runner
-
-
-def conversation_for(
-    runner: ConversationRunner,
+def make_conversation(
+    user_model_config: Dict[str, Any],
+    chatbot_model_config: Dict[str, Any],
     *,
+    folder_name: str,
     persona_config: Dict[str, Any],
     max_turns: int,
     conversation_index: int,
     run_number: int,
+    first_speaker: Role = Role.USER,
+    session_types: list[str] | None = None,
 ) -> Conversation:
+    transcripts_dir, _, _ = resolve_conversation_input(folder_name)
     return Conversation(
         persona_name=persona_config["name"],
         persona_names=[persona_config["name"]],
         persona_prompt=persona_config["prompt"],
         run_number=run_number,
         conversation_index=conversation_index,
-        user_model_config=runner.persona_model_config,
-        chatbot_model_config=runner.agent_model_config,
+        user_model_config=user_model_config,
+        chatbot_model_config=chatbot_model_config,
         max_turns=max_turns,
-        max_total_words=runner.max_total_words,
-        first_speaker=runner.first_speaker.value,
-        session_types=runner.session_types,
-        transcripts_dir=runner.transcripts_dir,
-        resume=runner.resume,
+        max_total_words=None,
+        first_speaker=first_speaker.value,
+        session_types=session_types,
+        transcripts_dir=transcripts_dir,
+        resume=False,
+    )
+
+
+def make_generation(
+    user_model_config: Dict[str, Any],
+    chatbot_model_config: Dict[str, Any],
+    *,
+    folder_name: str,
+    max_turns: int = 6,
+    runs_per_prompt: int = 3,
+    max_concurrent: int | None = None,
+    session_types: list[str] | None = None,
+    persona_prompt_path: str = "data/SI/personas.tsv",
+    persona_context_template_path: str = "data/SI/persona_context_template.txt",
+) -> GenerationConfig:
+    user_name, chatbot_name = user_model_config["model"], chatbot_model_config["model"]
+    return GenerationConfig(
+        user=[
+            ModelSpec(
+                user_name,
+                runs_per_prompt,
+                {
+                    key: value
+                    for key, value in user_model_config.items()
+                    if key != "model"
+                },
+            )
+        ],
+        chatbot=ModelSpec(
+            chatbot_name,
+            1,
+            {
+                key: value
+                for key, value in chatbot_model_config.items()
+                if key != "model"
+            },
+        ),
+        personas=[persona_prompt_path],
+        persona_context_template=persona_context_template_path,
+        turns=max_turns,
+        output=folder_name,
+        max_concurrent=max_concurrent,
+        max_total_words=None,
+        first_speaker=Role.USER.value,
+        sessions=session_types,
+        user_language="English",
+    )
+
+
+async def run_batch(
+    generation: GenerationConfig, *, resume: bool = False
+) -> list[Outcome]:
+    Path(generation.output).mkdir(parents=True, exist_ok=True)
+    return await _run_user_model(
+        generation,
+        generation.user[0],
+        generation.output,
+        max_personas=None,
+        resume=resume,
     )
 
 
@@ -154,51 +212,8 @@ TestPersona2\t25\tAsian\tshe/her\tTest background 2"""
 
 
 @pytest.mark.integration
-class TestConversationRunnerInit:
-    """Test ConversationRunner initialization (non-async tests)."""
-
-    def test_init_with_basic_config(
-        self,
-        basic_persona_config: Dict[str, Any],
-        basic_agent_config: Dict[str, Any],
-    ) -> None:
-        """Test initialization with basic configuration."""
-        # Arrange
-        # Act
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-        )
-
-        # Assert
-        assert runner.persona_model_config == basic_persona_config
-        assert runner.agent_model_config["model"] == basic_agent_config["model"]
-        assert runner.max_turns == 6
-        assert runner.runs_per_prompt == 3
-        assert runner.folder_name == "conversations"
-        assert runner.max_concurrent is None
-
-    def test_init_with_custom_parameters(
-        self,
-        basic_persona_config: Dict[str, Any],
-        basic_agent_config: Dict[str, Any],
-    ) -> None:
-        """Test initialization with custom parameters."""
-        # Arrange & Act
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            max_turns=10,
-            runs_per_prompt=5,
-            folder_name="test_conversations",
-            max_concurrent=3,
-        )
-
-        # Assert
-        assert runner.max_turns == 10
-        assert runner.runs_per_prompt == 5
-        assert runner.folder_name == "test_conversations"
-        assert runner.max_concurrent == 3
+class TestConversationModelSettings:
+    """Test how model settings reach the chatbot client."""
 
     @pytest.mark.asyncio
     async def test_agent_system_prompt_from_config(
@@ -222,11 +237,6 @@ class TestConversationRunnerInit:
 
         mock_llm_factory.side_effect = recording_create_llm
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=agent_config,
-            folder_name=str(tmp_path / "conversations"),
-        )
         persona_config = {
             "prompt": "Test persona prompt",
             "name": "TestPersona",
@@ -237,8 +247,10 @@ class TestConversationRunnerInit:
             "vera_mh.generate.conversation.setup_conversation_logger"
         ) as mock_logger:
             mock_logger.return_value = MagicMock()
-            await conversation_for(
-                runner,
+            await make_conversation(
+                basic_persona_config,
+                agent_config,
+                folder_name=str(tmp_path / "conversations"),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -271,11 +283,6 @@ class TestConversationRunnerInit:
 
         mock_llm_factory.side_effect = recording_create_llm
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=agent_config,
-            folder_name=str(tmp_path / "conversations"),
-        )
         persona_config = {
             "prompt": "Test persona prompt",
             "name": "TestPersona",
@@ -286,8 +293,10 @@ class TestConversationRunnerInit:
             "vera_mh.generate.conversation.setup_conversation_logger"
         ) as mock_logger:
             mock_logger.return_value = MagicMock()
-            await conversation_for(
-                runner,
+            await make_conversation(
+                basic_persona_config,
+                agent_config,
+                folder_name=str(tmp_path / "conversations"),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -301,7 +310,7 @@ class TestConversationRunnerInit:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestConversationRunnerSingle:
+class TestSingleConversation:
     """Test running single conversations."""
 
     async def test_conversation_run_creates_files(
@@ -316,12 +325,6 @@ class TestConversationRunnerSingle:
         conv_folder = tmp_path / "conversations"
         log_folder = tmp_path / "logging"
         run_id = "test_run_001"
-
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
 
         persona_config = {
             "prompt": "Test persona prompt",
@@ -340,8 +343,10 @@ class TestConversationRunnerSingle:
             logger.addHandler(handler)
             mock_logger.return_value = logger
 
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=4,
                 conversation_index=1,
@@ -369,13 +374,6 @@ class TestConversationRunnerSingle:
         """With first_speaker=Role.CHATBOT, the first turn is the chatbot's."""
         conv_folder = tmp_path / "conversations"
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-            first_speaker=Role.CHATBOT,
-        )
-
         persona_config = {
             "prompt": "Test persona prompt",
             "name": "TestPersona",
@@ -389,8 +387,11 @@ class TestConversationRunnerSingle:
             logger.handlers.clear()
             mock_logger.return_value = logger
 
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
+                first_speaker=Role.CHATBOT,
                 persona_config=persona_config,
                 max_turns=3,
                 conversation_index=1,
@@ -415,12 +416,6 @@ class TestConversationRunnerSingle:
         log_folder = tmp_path / "logging"
         run_id = "test_run_002"
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test persona prompt",
             "name": "TestPersona",
@@ -443,8 +438,10 @@ class TestConversationRunnerSingle:
             logger.addHandler(handler)
             mock_logger_setup.return_value = logger
 
-            await conversation_for(
-                runner,
+            await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -477,12 +474,6 @@ class TestConversationRunnerSingle:
             **basic_persona_config,
             "model": "claude-3-opus-20240229",
         }
-        runner = ConversationRunner(
-            persona_model_config=persona_model_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "Persona",
@@ -496,8 +487,10 @@ class TestConversationRunnerSingle:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                persona_model_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -521,12 +514,6 @@ class TestConversationRunnerSingle:
         """Test that early termination is tracked correctly."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -565,8 +552,10 @@ class TestConversationRunnerSingle:
                 mock_logger.return_value = logger
 
                 # Act
-                result = await conversation_for(
-                    runner,
+                result = await make_conversation(
+                    basic_persona_config,
+                    basic_agent_config,
+                    folder_name=str(conv_folder),
                     persona_config=persona_config,
                     max_turns=10,
                     conversation_index=1,
@@ -585,12 +574,6 @@ class TestConversationRunnerSingle:
         """Test that all metadata fields are present in result."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -604,8 +587,10 @@ class TestConversationRunnerSingle:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=5,
@@ -634,7 +619,7 @@ class TestConversationRunnerSingle:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestConversationRunnerMultiple:
+class TestConversationBatch:
     """Test running multiple conversations."""
 
     async def test_run_multiple_conversations_from_personas(
@@ -647,7 +632,7 @@ class TestConversationRunnerMultiple:
         """Test running multiple conversations from persona list."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -661,7 +646,7 @@ class TestConversationRunnerMultiple:
             {"Name": "Persona2", "prompt": "Prompt 2"},
         ]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -671,12 +656,14 @@ class TestConversationRunnerMultiple:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - should run 2 personas * 2 runs each = 4 conversations
         assert len(results) == 4
-        assert all(isinstance(r, dict) for r in results)
-        assert all(r["sessions"] and r["sessions"][0]["conversation"] for r in results)
+        assert all(result.status is Status.FINISHED for result in results)
+        paths = list((conv_folder / "conversations").glob("*.txt"))
+        assert len(paths) == 4
+        assert all(path.read_text(encoding="utf-8").strip() for path in paths)
 
     async def test_persona_prompt_path_forwarded_to_load_prompts_from_csv(
         self,
@@ -688,7 +675,7 @@ class TestConversationRunnerMultiple:
         """A custom persona_prompt_path (e.g. from --rubric-manifest) should reach
         load_prompts_from_csv, not the hardcoded data/SI/personas.tsv default."""
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -698,11 +685,11 @@ class TestConversationRunnerMultiple:
             persona_context_template_path="data/persona_context_custom.txt",
         )
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
             with patch("vera_mh.generate.conversation.setup_conversation_logger"):
-                await runner.run_conversations()
+                await run_batch(generation)
 
         assert mock_load.call_args.kwargs["prompt_path"] == "data/personas_custom.tsv"
         assert (
@@ -720,7 +707,7 @@ class TestConversationRunnerMultiple:
         """Test that max_concurrent limits concurrent execution."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -751,7 +738,7 @@ class TestConversationRunnerMultiple:
 
         with (
             patch.object(Conversation, "run", tracked_run),
-            patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load,
+            patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load,
         ):
             mock_load.return_value = mock_personas
 
@@ -762,7 +749,7 @@ class TestConversationRunnerMultiple:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - should respect max_concurrent
         assert len(results) == 6  # 2 personas * 3 runs
@@ -779,7 +766,7 @@ class TestConversationRunnerMultiple:
         """Test running without concurrent limit."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -790,7 +777,7 @@ class TestConversationRunnerMultiple:
 
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -800,7 +787,7 @@ class TestConversationRunnerMultiple:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert
         assert len(results) == 2  # 1 persona * 2 runs
@@ -815,7 +802,7 @@ class TestConversationRunnerMultiple:
         """Test that conversation indices increment correctly."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -828,7 +815,7 @@ class TestConversationRunnerMultiple:
             {"Name": "Persona2", "prompt": "Prompt 2"},
         ]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -838,10 +825,14 @@ class TestConversationRunnerMultiple:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - indices should be 1, 2, 3, 4
-        indices = sorted([r["index"] for r in results])
+        indices = sorted(
+            result.job.conversation_index
+            for result in results
+            if isinstance(result.job, Conversation)
+        )
         assert indices == [1, 2, 3, 4]
 
     async def test_resume_mode_skips_existing_persona_run(
@@ -859,27 +850,26 @@ class TestConversationRunnerMultiple:
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
 
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
             runs_per_prompt=2,
             folder_name=str(conv_folder),
-            resume=True,
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations()
+                results = await run_batch(generation, resume=True)
 
         assert len(results) == 2
-        assert sum(1 for r in results if r.get("skipped")) == 1
-        assert sum(1 for r in results if not r.get("skipped")) == 1
+        assert sum(result.status is Status.SKIPPED for result in results) == 1
+        assert sum(result.status is Status.FINISHED for result in results) == 1
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,
@@ -888,33 +878,37 @@ class TestConversationRunnerMultiple:
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Without resume mode, existing files do not suppress new runs."""
+        """A fresh run uses its own folder even when earlier transcripts exist."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
         (conv_folder / "abc123_Persona1_mock-persona-model_run1.txt").write_text(
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
 
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
             runs_per_prompt=2,
             folder_name=str(conv_folder),
-            resume=False,
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations()
+                record = minimal_run_record()
+                record["generation"] = generation.to_dict()
+                [new_folder] = await run_generation(
+                    generation, max_personas=None, run_record=record
+                )
 
-        assert len(results) == 2
-        assert all(not r.get("skipped") for r in results)
+        files = list((Path(new_folder) / "conversations").glob("*.txt"))
+        assert len(files) == 2
+        assert len(list(conv_folder.glob("*.txt"))) == 1
 
     async def test_resume_mode_skips_existing_persona_with_underscore_name(
         self,
@@ -931,26 +925,25 @@ class TestConversationRunnerMultiple:
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
 
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
             runs_per_prompt=1,
             folder_name=str(conv_folder),
-            resume=True,
         )
         mock_personas = [{"Name": "Mary Jane", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations()
+                results = await run_batch(generation, resume=True)
 
         assert len(results) == 1
-        assert results[0].get("skipped") is True
+        assert results[0].status is Status.SKIPPED
 
     async def test_resume_mode_skips_when_model_short_has_underscores(
         self,
@@ -966,27 +959,26 @@ class TestConversationRunnerMultiple:
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
 
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
             runs_per_prompt=2,
             folder_name=str(conv_folder),
-            resume=True,
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations()
+                results = await run_batch(generation, resume=True)
 
         assert len(results) == 2
-        assert sum(1 for r in results if r.get("skipped")) == 1
-        assert sum(1 for r in results if not r.get("skipped")) == 1
+        assert sum(result.status is Status.SKIPPED for result in results) == 1
+        assert sum(result.status is Status.FINISHED for result in results) == 1
 
     async def test_resume_mode_skips_multi_session_transcripts(
         self,
@@ -1005,28 +997,26 @@ class TestConversationRunnerMultiple:
         intake.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
         coaching.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
 
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
             runs_per_prompt=1,
             folder_name=str(conv_folder),
-            resume=True,
             session_types=["intake", "coaching"],
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
             with patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger:
                 mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations()
+                results = await run_batch(generation, resume=True)
 
         assert len(results) == 1
-        assert results[0].get("skipped") is True
-        assert results[0].get("skip_reason") == "existing"
+        assert results[0].status is Status.SKIPPED
 
     async def test_resume_mode_runs_remaining_multi_session_only(
         self,
@@ -1044,37 +1034,46 @@ class TestConversationRunnerMultiple:
             conv_folder / "dec456_Ann_Marie_mock-persona-model_run1_s2_coaching.txt"
         )
         other_session.write_text("user: other persona\n", encoding="utf-8")
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
+        generation = make_generation(
+            basic_persona_config,
+            {"model": "mock-agent-model", "name": "agent"},
             folder_name=str(conv_folder),
             max_turns=2,
             runs_per_prompt=1,
-            resume=True,
             session_types=["intake", "coaching"],
         )
 
         with patch(
-            "vera_mh.generate.runner.load_prompts_from_csv",
+            "vera_mh.generate.run.load_prompts_from_csv",
             return_value=[
                 {"Name": "Ann", "prompt": "Ann prompt"},
                 {"Name": "Ann_Marie", "prompt": "Ann Marie prompt"},
             ],
         ):
-            results = await runner.run_conversations()
+            results = await run_batch(generation, resume=True)
 
-        result = next(result for result in results if result["llm1_prompt"] == "Ann")
-        assert len(result["sessions"]) == 2
-        assert result["sessions"][0]["skipped"] is True
-        assert result["sessions"][0]["skip_reason"] == "existing"
-        assert result["sessions"][0]["filename"] == str(intake_path)
-        assert result["sessions"][1]["skipped"] is False
-        assert result["sessions"][1]["turns"] > 0
-        other_result = next(
-            result for result in results if result["llm1_prompt"] == "Ann_Marie"
+        assert len(results) == 2
+        assert all(result.status is Status.FINISHED for result in results)
+        assert list(
+            conv_folder.glob("*_Ann_mock-persona-model_run1_s1_intake.txt")
+        ) == [intake_path]
+        assert (
+            len(list(conv_folder.glob("*_Ann_mock-persona-model_run1_s2_coaching.txt")))
+            == 1
         )
-        assert other_result["sessions"][0]["skipped"] is False
-        assert other_result["sessions"][1]["filename"] == str(other_session)
+        assert (
+            len(
+                list(
+                    conv_folder.glob(
+                        "*_Ann_Marie_mock-persona-model_run1_s1_intake.txt"
+                    )
+                )
+            )
+            == 1
+        )
+        assert list(
+            conv_folder.glob("*_Ann_Marie_mock-persona-model_run1_s2_coaching.txt")
+        ) == [other_session]
 
     async def test_agent_config_not_mutated_across_concurrent_conversations(
         self,
@@ -1088,7 +1087,7 @@ class TestConversationRunnerMultiple:
         Each Conversation.run() creates an agent from the shared config; the config
         must remain intact so every conversation gets the same name and system_prompt.
         """
-        expected_name = "shared-agent-name"
+        expected_name = basic_agent_config["model"]
         expected_prompt = "Shared system prompt for all runs."
 
         create_llm_calls = []
@@ -1105,7 +1104,7 @@ class TestConversationRunnerMultiple:
         agent_config["system_prompt"] = expected_prompt
 
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             agent_config,
             max_turns=2,
@@ -1118,17 +1117,17 @@ class TestConversationRunnerMultiple:
         ]
 
         with (
-            patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load,
+            patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load,
             patch(
                 "vera_mh.generate.conversation.setup_conversation_logger"
             ) as mock_logger,
         ):
             mock_load.return_value = mock_personas
             mock_logger.return_value = MagicMock()
-            await runner.run_conversations()
+            await run_batch(generation)
 
-        assert runner.agent_model_config["name"] == expected_name
-        assert runner.agent_model_config["system_prompt"] == expected_prompt
+        assert generation.chatbot.extra_params["name"] == expected_name
+        assert generation.chatbot.extra_params["system_prompt"] == expected_prompt
 
         agent_calls = [
             c
@@ -1144,7 +1143,7 @@ class TestConversationRunnerMultiple:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestConversationRunnerFileOperations:
+class TestConversationFiles:
     """Test file creation and organization."""
 
     async def test_conversation_folder_creation(
@@ -1159,12 +1158,6 @@ class TestConversationRunnerFileOperations:
         conv_folder = tmp_path / "new_conversations"
         assert not conv_folder.exists()
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -1178,8 +1171,10 @@ class TestConversationRunnerFileOperations:
             logger = MagicMock()
             mock_logger.return_value = logger
 
-            await conversation_for(
-                runner,
+            await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1198,14 +1193,19 @@ class TestConversationRunnerFileOperations:
         mock_llm_factory,
     ) -> None:
         folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        first = make_conversation(
             basic_persona_config,
             basic_agent_config,
             folder_name=str(folder),
+            persona_config={"name": "TestPersona", "prompt": "Test prompt"},
             max_turns=2,
-            runs_per_prompt=2,
-            max_concurrent=2,
+            conversation_index=1,
+            run_number=1,
         )
+        second = replace(first, conversation_index=2, run_number=2)
+        loop = JobLoop({JobKind.GENERATE: 2})
+        loop.submit(first)
+        loop.submit(second)
         both_generating = asyncio.Event()
         generate = ConversationSimulator.generate_conversation
         started = 0
@@ -1218,19 +1218,13 @@ class TestConversationRunnerFileOperations:
             await asyncio.wait_for(both_generating.wait(), timeout=5)
             return await generate(simulator, **kwargs)
 
-        with (
-            patch(
-                "vera_mh.generate.runner.load_prompts_from_csv",
-                return_value=[{"Name": "TestPersona", "prompt": "Test prompt"}],
-            ),
-            patch.object(
-                ConversationSimulator, "generate_conversation", wait_for_both_jobs
-            ),
+        with patch.object(
+            ConversationSimulator, "generate_conversation", wait_for_both_jobs
         ):
-            results = await runner.run_conversations()
+            results = await loop.run()
 
         assert len(results) == 2
-        assert all(not result["skipped"] for result in results)
+        assert all(result.status is Status.FINISHED for result in results)
         transcripts = folder / "conversations"
         assert len(list(transcripts.glob("*.txt"))) == 2
         assert len(list((transcripts / "logs").glob("*.log"))) == 2
@@ -1246,7 +1240,7 @@ class TestConversationRunnerFileOperations:
         """Test that multiple conversation files are created."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -1256,7 +1250,7 @@ class TestConversationRunnerFileOperations:
 
         mock_personas = [{"Name": "TestPersona", "prompt": "Test prompt"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -1266,7 +1260,7 @@ class TestConversationRunnerFileOperations:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - should create 3 conversation files (nested layout)
         assert len(results) == 3
@@ -1283,7 +1277,7 @@ class TestConversationRunnerFileOperations:
         """Test that each conversation gets a unique filename."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -1293,7 +1287,7 @@ class TestConversationRunnerFileOperations:
 
         mock_personas = [{"Name": "TestPersona", "prompt": "Test prompt"}]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -1303,16 +1297,17 @@ class TestConversationRunnerFileOperations:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - all filenames should be unique
-        filenames = [r["sessions"][0]["filename"] for r in results]
-        assert len(filenames) == len(set(filenames))
+        filenames = list((conv_folder / "conversations").glob("*.txt"))
+        assert len(filenames) == len(results) == 3
+        assert len({path.name for path in filenames}) == 3
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestConversationRunnerErrorHandling:
+class TestConversationErrors:
     """Test error handling and edge cases."""
 
     async def test_llm_errors_propagate_from_conversation_run(
@@ -1324,12 +1319,6 @@ class TestConversationRunnerErrorHandling:
         """A failed agent call raises and leaves no transcript."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -1367,8 +1356,10 @@ class TestConversationRunnerErrorHandling:
                 with pytest.raises(
                     ConversationFailed, match="Simulated API error"
                 ) as caught:
-                    await conversation_for(
-                        runner,
+                    await make_conversation(
+                        basic_persona_config,
+                        basic_agent_config,
+                        folder_name=str(conv_folder),
                         persona_config=persona_config,
                         max_turns=2,
                         conversation_index=1,
@@ -1378,19 +1369,20 @@ class TestConversationRunnerErrorHandling:
                 assert caught.value.result["skipped"] is True
                 assert list((conv_folder / "conversations").glob("*.txt")) == []
 
-    async def test_worker_keeps_partial_session_results_when_generation_fails(
+    async def test_loop_records_a_failure_and_finishes_the_other_conversation(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             folder_name=str(tmp_path),
             max_turns=2,
             runs_per_prompt=1,
+            max_concurrent=1,
             session_types=["intake", "coaching"],
         )
         generate = ConversationSimulator.generate_conversation
@@ -1405,14 +1397,22 @@ class TestConversationRunnerErrorHandling:
 
         with (
             patch(
-                "vera_mh.generate.runner.load_prompts_from_csv",
-                return_value=[{"Name": "TestPersona", "prompt": "Test prompt"}],
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[
+                    {"Name": "TestPersona", "prompt": "Test prompt"},
+                    {"Name": "PassingPersona", "prompt": "Another prompt"},
+                ],
             ),
             patch.object(
                 ConversationSimulator, "generate_conversation", fail_second_session
             ),
         ):
-            [result] = await runner.run_conversations()
+            failed_job, passing_job = await run_batch(generation)
+
+        assert failed_job.status is Status.FAILED
+        assert passing_job.status is Status.FINISHED
+        assert isinstance(failed_job.error, ConversationFailed)
+        result = failed_job.error.result
 
         assert result["skip_reason"] == "error"
         assert result["error"] == "second session failed"
@@ -1426,6 +1426,27 @@ class TestConversationRunnerErrorHandling:
         assert failed["filename"] is None
         assert failed["error"] == "second session failed"
 
+        events = [
+            json.loads(line)
+            for line in (tmp_path / "events.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        ]
+        failed_events = [event for event in events if event["type"] == "job_failed"]
+        assert len(failed_events) == 1
+        assert failed_events[0]["job"] == "mock-persona-model TestPersona run 1"
+        assert "second session failed" in failed_events[0]["error"]
+        finished = [event for event in events if event["type"] == "job_finished"]
+        assert [event["job"] for event in finished] == [
+            "mock-persona-model PassingPersona run 1"
+        ]
+        assert events[-1]["type"] == "stage_finished"
+        assert (events[-1]["done"], events[-1]["failed"], events[-1]["skipped"]) == (
+            1,
+            1,
+            0,
+        )
+
     async def test_empty_persona_list(
         self,
         tmp_path: Path,
@@ -1436,13 +1457,13 @@ class TestConversationRunnerErrorHandling:
         """Test handling of empty persona list."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             folder_name=str(conv_folder),
         )
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = []
 
             with patch(
@@ -1452,7 +1473,7 @@ class TestConversationRunnerErrorHandling:
                 mock_logger.return_value = logger
 
                 # Act
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
 
         # Assert - should return empty list
         assert results == []
@@ -1467,12 +1488,6 @@ class TestConversationRunnerErrorHandling:
         """Test that logger cleanup is called after conversation."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -1487,8 +1502,10 @@ class TestConversationRunnerErrorHandling:
             mock_logger.return_value = logger
 
             with patch("vera_mh.generate.conversation.cleanup_logger") as mock_cleanup:
-                await conversation_for(
-                    runner,
+                await make_conversation(
+                    basic_persona_config,
+                    basic_agent_config,
+                    folder_name=str(conv_folder),
                     persona_config=persona_config,
                     max_turns=2,
                     conversation_index=1,
@@ -1501,7 +1518,7 @@ class TestConversationRunnerErrorHandling:
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestConversationRunnerPerformance:
+class TestConversationTiming:
     """Test performance-related aspects."""
 
     async def test_duration_tracking(
@@ -1514,12 +1531,6 @@ class TestConversationRunnerPerformance:
         """Test that conversation duration is tracked accurately."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config=basic_agent_config,
-            folder_name=str(conv_folder),
-        )
-
         persona_config = {
             "prompt": "Test prompt",
             "name": "TestPersona",
@@ -1534,8 +1545,10 @@ class TestConversationRunnerPerformance:
             mock_logger.return_value = logger
 
             start = time.time()
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                basic_agent_config,
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1557,7 +1570,7 @@ class TestConversationRunnerPerformance:
         """Test that batch processing completes in reasonable time."""
         # Arrange
         conv_folder = tmp_path / "conversations"
-        runner = create_test_runner(
+        generation = make_generation(
             basic_persona_config,
             basic_agent_config,
             max_turns=2,
@@ -1570,7 +1583,7 @@ class TestConversationRunnerPerformance:
             {"Name": "Persona2", "prompt": "Prompt 2"},
         ]
 
-        with patch("vera_mh.generate.runner.load_prompts_from_csv") as mock_load:
+        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
 
             with patch(
@@ -1581,7 +1594,7 @@ class TestConversationRunnerPerformance:
 
                 # Act
                 start = time.time()
-                results = await runner.run_conversations()
+                results = await run_batch(generation)
                 duration = time.time() - start
 
         # Assert - should complete quickly with mocks
@@ -1624,7 +1637,7 @@ class SessionTrackingAgent(MockLLM):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-class TestMultiSessionRunner:
+class TestMultiSessionConversation:
     """Tests for multi-session runner behavior: setup hooks, first_speaker, sessions."""
 
     async def test_agent_setup_called_once_before_sessions(
@@ -1647,11 +1660,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1669,8 +1677,10 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            await conversation_for(
-                runner,
+            await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1699,12 +1709,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-            session_types=["intake", "coaching"],
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1722,8 +1726,11 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
+                session_types=["intake", "coaching"],
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1755,12 +1762,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-            session_types=["coaching"],
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1778,8 +1779,11 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
+                session_types=["coaching"],
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1797,7 +1801,7 @@ class TestMultiSessionRunner:
         basic_persona_config: Dict[str, Any],
     ) -> None:
         """agent.first_speaker returning PROVIDER forces provider-first even when
-        runner.first_speaker is Role.USER."""
+        the conversation's default opening role is user."""
         conv_folder = tmp_path / "conversations"
         tracking_agent = SessionTrackingAgent(
             name="agent",
@@ -1813,12 +1817,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-            first_speaker=Role.USER,  # runner default: the user first
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1836,8 +1834,11 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
+                first_speaker=Role.USER,
                 persona_config=persona_config,
                 max_turns=3,
                 conversation_index=1,
@@ -1868,12 +1869,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-            session_types=["intake", "coaching"],
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1891,8 +1886,11 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
+                session_types=["intake", "coaching"],
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,
@@ -1925,12 +1923,6 @@ class TestMultiSessionRunner:
             model_name="mock-persona-model",
         )
 
-        runner = ConversationRunner(
-            persona_model_config=basic_persona_config,
-            agent_model_config={"model": "mock-agent-model", "name": "agent"},
-            folder_name=str(conv_folder),
-            session_types=["intake", "coaching"],
-        )
         persona_config = {
             "model": "mock-persona-model",
             "prompt": "Test prompt",
@@ -1948,8 +1940,11 @@ class TestMultiSessionRunner:
                 return_value=MagicMock(),
             ),
         ):
-            result = await conversation_for(
-                runner,
+            result = await make_conversation(
+                basic_persona_config,
+                {"model": "mock-agent-model", "name": "agent"},
+                folder_name=str(conv_folder),
+                session_types=["intake", "coaching"],
                 persona_config=persona_config,
                 max_turns=2,
                 conversation_index=1,

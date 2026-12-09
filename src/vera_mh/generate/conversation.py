@@ -21,6 +21,7 @@ from vera_mh.utils.naming import persona_token_for_transcript_stem
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
+from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
@@ -358,7 +359,7 @@ class Conversation:
 
             return self._result(sessions, time.time() - start_time)
 
-        except ConversationFailed:
+        except ConversationFailed, ReporterError:
             raise
         except Exception as exc:
             end_time = time.time()
