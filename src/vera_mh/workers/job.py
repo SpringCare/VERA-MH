@@ -30,10 +30,19 @@ class Job(Protocol):
     """
 
     kind: JobKind  # picks the concurrency cap
-    label: str  # how the job is shown, such as "gpt-5.2 Brian"
-    # Which group's cap the job takes when its kind is capped per group
-    # (`--per-judge`): its judge model, such as "gpt-5.4". "" when it isn't.
-    group: str
+
+    # Read-only, so a job can work them out from its fields (a property) or
+    # store them (a plain attribute).
+    @property
+    def label(self) -> str:
+        """How the job is shown, such as "gpt-5.2 Brian"."""
+        ...
+
+    @property
+    def group(self) -> str:
+        """Which group's cap the job takes when its kind is capped per group
+        (`--per-judge`): its judge model, such as "gpt-5.4". "" when it isn't."""
+        ...
 
     def done(self) -> bool:
         """Is this job's output already on disk?"""
