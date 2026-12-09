@@ -25,7 +25,6 @@ from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
 from .transcripts import (
-    ResumeState,
     build_resume_state,
     find_session_transcript_path,
     has_existing_transcript,
@@ -130,18 +129,21 @@ class Conversation:
 
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
-        existing = list_existing_conversations(
-            self.transcripts_dir, self._normalized_persona_names()
-        )
-        return self.is_complete(build_resume_state(existing))
+        if not self.resume:
+            return False
 
-    def is_complete(self, resume_state: ResumeState) -> bool:
-        """Check this conversation against a run's transcript snapshot."""
+        persona_safe = persona_token_for_transcript_stem(self.persona_name)
+        existing = list_existing_conversations(
+            self.transcripts_dir,
+            self._normalized_persona_names(),
+            persona_safe=persona_safe,
+            run_number=self.run_number,
+        )
         return has_existing_transcript(
             self.session_types,
-            persona_token_for_transcript_stem(self.persona_name),
+            persona_safe,
             self.run_number,
-            state=resume_state,
+            state=build_resume_state(existing),
         )
 
     def follow_ups(self) -> list[Job]:
@@ -202,7 +204,12 @@ class Conversation:
                 self._normalized_persona_names() if resume_sessions else set()
             )
             existing = (
-                list_existing_conversations(transcripts_dir, normalized_persona_names)
+                list_existing_conversations(
+                    transcripts_dir,
+                    normalized_persona_names,
+                    persona_safe=persona_safe,
+                    run_number=run_number,
+                )
                 if resume_sessions
                 else []
             )

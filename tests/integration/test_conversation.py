@@ -22,7 +22,7 @@ from tests.mocks.run_record import minimal_run_record
 from vera_mh.generate.conversation import Conversation, ConversationFailed
 from vera_mh.generate.conversation_simulator import ConversationSimulator
 from vera_mh.generate.run import run_generation, run_generation_for_user_model
-from vera_mh.generate.transcripts import list_existing_conversations
+from vera_mh.generate.transcripts import _resolve_persona_safe_from_stem
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
 from vera_mh.utils.conversation_layout import resolve_conversation_input
@@ -837,20 +837,23 @@ class TestConversationBatch:
         )
         assert indices == [1, 2, 3, 4]
 
-    async def test_resume_uses_one_completion_scan_for_all_persona_runs(
+    async def test_resume_parses_only_candidate_persona_runs(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume reads the initial transcript set once and reports skips."""
+        """Resume skips saved work and avoids resolving unrelated persona stems."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
         # Existing transcript for Persona1 run1
-        (conv_folder / "abc123_Persona1_mock-persona-model_run1.txt").write_text(
+        (conv_folder / "abc123_Persona1_mock-persona-model_run01.txt").write_text(
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
+
+        (conv_folder / "abc123_Persona1_mock-persona-model_run10.txt").touch()
+        (conv_folder / "abc123_Unrelated_mock-persona-model_run1.txt").touch()
 
         generation = make_generation(
             basic_persona_config,
@@ -866,19 +869,15 @@ class TestConversationBatch:
                 "vera_mh.generate.run.load_prompts_from_csv", return_value=mock_personas
             ),
             patch(
-                "vera_mh.generate.run.list_existing_conversations",
-                wraps=list_existing_conversations,
-            ) as scan,
-            patch(
-                "vera_mh.generate.conversation.list_existing_conversations",
-                side_effect=AssertionError(
-                    "single-session jobs should not rescan on resume"
-                ),
-            ),
+                "vera_mh.generate.transcripts._resolve_persona_safe_from_stem",
+                wraps=_resolve_persona_safe_from_stem,
+            ) as resolve_persona,
         ):
             results = await run_batch(generation, resume=True)
 
-        scan.assert_called_once_with(str(conv_folder), {"Persona1"})
+        resolve_persona.assert_called_once_with(
+            "Persona1_mock-persona-model", {"Persona1"}
+        )
         assert len(results) == 2
         assert sum(result.status is Status.SKIPPED for result in results) == 1
         assert sum(result.status is Status.FINISHED for result in results) == 1

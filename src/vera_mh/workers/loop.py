@@ -21,7 +21,6 @@ import asyncio
 import contextlib
 import time
 from collections import Counter
-from collections.abc import Callable
 from typing import AbstractSet, Any, Mapping, Sequence
 
 from vera_mh.workers.events import Event, EventType, JobKind, Reporter
@@ -78,16 +77,9 @@ class JobLoop:
         """Add a job for `run()` to run."""
         self.jobs.append(job)
 
-    async def run(
-        self, *, is_initial_job_done: Callable[[Job], bool] | None = None
-    ) -> list[Outcome]:
-        """Run every submitted job and its follow-ups, returning all outcomes.
-
-        For jobs submitted before run(), use is_initial_job_done if supplied.
-        It replaces job.done() for those jobs. Return True to skip a job, for
-        example when a scan of saved transcripts shows it is already complete.
-        Follow-up jobs always call their own done() when they start.
-        """
+    async def run(self) -> list[Outcome]:
+        """Run every submitted job, and the follow-ups they hand on, until none
+        is left; return every job's outcome, skipped ones included."""
         # A TaskGroup waits for all its tasks, including those added while it
         # waits: the follow-ups each job adds as it ends (see `_run_one`). Each
         # job waits inside its own task for a free slot of its kind.
@@ -97,7 +89,7 @@ class JobLoop:
         async with asyncio.TaskGroup() as tasks:
             self.tasks = tasks
             for job in self.jobs:
-                tasks.create_task(self._run_one(job, is_done=is_initial_job_done))
+                tasks.create_task(self._run_one(job))
 
         counts = Counter(outcome.status for outcome in self.outcomes)
         totals = {
@@ -121,15 +113,12 @@ class JobLoop:
                     f"{name} failed on {event.type}: {error}"
                 ) from error
 
-    async def _run_one(
-        self, job: Job, *, is_done: Callable[[Job], bool] | None = None
-    ) -> None:
+    async def _run_one(self, job: Job) -> None:
         # Any error, from `done()`, `run()` or `follow_ups()`, becomes this
         # job's outcome: one job failing never stops the others.
         elapsed = 0.0
         try:
-            done = job.done() if is_done is None else is_done(job)
-            if done:
+            if job.done():
                 status = Status.SKIPPED
             else:
                 async with self._limit(job):
