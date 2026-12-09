@@ -26,8 +26,6 @@ def _conversation(tmp_path: Path, **changes) -> Conversation:
         first_speaker="chatbot",
         session_types=["intake", "coaching"],
         folder_name=str(tmp_path),
-        transcripts_dir=str(tmp_path),
-        logs_dir=str(tmp_path / "logs"),
         resume=True,
     )
     return Conversation(**{**fields, **changes})
@@ -48,11 +46,13 @@ def test_done_requires_the_configured_sessions_for_the_right_persona(
     job = _conversation(tmp_path)
     assert not job.done()
 
-    (tmp_path / "tag_Ann_mock-user_run1_s1_intake.txt").touch()
-    (tmp_path / "other_Ann_Marie_mock-user_run1_s2_coaching.txt").touch()
+    transcripts = tmp_path / "conversations"
+    transcripts.mkdir()
+    (transcripts / "tag_Ann_mock-user_run1_s1_intake.txt").touch()
+    (transcripts / "other_Ann_Marie_mock-user_run1_s2_coaching.txt").touch()
     assert not job.done()
 
-    (tmp_path / "new_Ann_mock-user_run1_s2_coaching.txt").touch()
+    (transcripts / "new_Ann_mock-user_run1_s2_coaching.txt").touch()
     assert job.done()
 
 
@@ -89,5 +89,8 @@ async def test_conversation_runs_after_a_json_round_trip(tmp_path: Path) -> None
 
     session = result["sessions"][0]
     assert session["conversation"][0]["speaker"] == Role.CHATBOT.value
-    assert Path(session["filename"]).is_file()
+    transcript = Path(session["filename"])
+    assert transcript.is_file()
+    assert transcript.parent == tmp_path / "conversations"
+    assert Path(session["log_file"]).parent == transcript.parent / "logs"
     assert copy.done()

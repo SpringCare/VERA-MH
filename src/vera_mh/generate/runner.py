@@ -8,7 +8,6 @@ the user-facing CLI contract or resolve config files and target manifests.
 """
 
 import asyncio
-import os
 from asyncio import Queue
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -69,7 +68,6 @@ class ConversationRunner:
         # transcripts_dir (e.g. p_run/conversations/), not folder_name.
         transcripts_dir, _, _ = resolve_conversation_input(folder_name)
         self.transcripts_dir = transcripts_dir
-        self.logs_dir = os.path.join(transcripts_dir, "logs")
 
     async def _worker(
         self,
@@ -106,8 +104,6 @@ class ConversationRunner:
                     first_speaker=self.first_speaker.value,
                     session_types=self.session_types,
                     folder_name=self.folder_name,
-                    transcripts_dir=self.transcripts_dir,
-                    logs_dir=self.logs_dir,
                     resume=self.resume,
                 )
                 result = await conversation.run()
@@ -155,7 +151,7 @@ class ConversationRunner:
             if self.resume
             else []
         )
-        complete_runs, sessions_by_run = build_resume_state(existing_list)
+        resume_state = build_resume_state(existing_list)
 
         # Create jobs for all conversations (each prompt run multiple times)
         jobs: List[Tuple[dict, int, int, int]] = []
@@ -169,8 +165,7 @@ class ConversationRunner:
                     self.session_types,
                     persona_safe,
                     run,
-                    complete_runs,
-                    sessions_by_run,
+                    state=resume_state,
                 ):
                     skipped_results.append(
                         conversation_result(

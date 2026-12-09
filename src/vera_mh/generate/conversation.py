@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from vera_mh.llm_clients import LLMFactory
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed, LLMInterface
+from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.logging_utils import (
     cleanup_logger,
     log_conversation_end,
@@ -94,9 +95,8 @@ class Conversation:
         first_speaker: Default opening role as a config string. The chatbot
             can override it.
         session_types: Requested session order, or None for the chatbot default.
-        folder_name: Generation run folder.
-        transcripts_dir: Resolved transcript output and resume lookup directory.
-        logs_dir: Resolved directory for per-session logs, including failures.
+        folder_name: Generation run folder. The transcript and log paths are
+            derived from its layout.
         resume: Whether to check for saved transcripts before running a session.
         kind: Job kind used for events and the generation concurrency cap.
     """
@@ -113,8 +113,6 @@ class Conversation:
     first_speaker: str
     session_types: Optional[List[str]]
     folder_name: str
-    transcripts_dir: str
-    logs_dir: str
     resume: bool
     kind: JobKind = JobKind.GENERATE
 
@@ -135,16 +133,14 @@ class Conversation:
 
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
-        existing = list_existing_conversations(
-            self.transcripts_dir, self._persona_tokens()
-        )
-        complete_runs, sessions_by_run = build_resume_state(existing)
+        transcripts_dir, _, _ = resolve_conversation_input(self.folder_name)
+        existing = list_existing_conversations(transcripts_dir, self._persona_tokens())
+        resume_state = build_resume_state(existing)
         return has_existing_transcript(
             self.session_types,
             persona_token_for_transcript_stem(self.persona_name),
             self.run_number,
-            complete_runs,
-            sessions_by_run,
+            state=resume_state,
         )
 
     def follow_ups(self) -> list[Job]:
@@ -168,9 +164,11 @@ class Conversation:
         filename_base = (
             f"{tag}_{persona_name}_{user_model_name}{workflow_part}_run{run_number}"
         )
+        transcripts_dir, _, _ = resolve_conversation_input(self.folder_name)
+        logs_dir = os.path.join(transcripts_dir, "logs")
         os.makedirs(self.folder_name, exist_ok=True)
-        os.makedirs(self.transcripts_dir, exist_ok=True)
-        os.makedirs(self.logs_dir, exist_ok=True)
+        os.makedirs(transcripts_dir, exist_ok=True)
+        os.makedirs(logs_dir, exist_ok=True)
 
         logger: Optional[logging.Logger] = None
         user_llm: Optional[LLMInterface] = None
@@ -199,14 +197,13 @@ class Conversation:
 
             # Index saved transcripts once for this attempt when resuming.
             persona_safe = persona_token_for_transcript_stem(persona_name)
-            complete_runs: set[tuple[str, int]] = set()
-            sessions_by_run: dict[tuple[str, int], set[tuple[int, str]]] = {}
             persona_tokens = self._persona_tokens() if self.resume else set()
-            if self.resume:
-                existing = list_existing_conversations(
-                    self.transcripts_dir, persona_tokens
-                )
-                complete_runs, sessions_by_run = build_resume_state(existing)
+            existing = (
+                list_existing_conversations(transcripts_dir, persona_tokens)
+                if self.resume
+                else []
+            )
+            resume_state = build_resume_state(existing)
 
             # Reuse the simulator and its clients across the prepared sessions.
             simulator = ConversationSimulator(user_llm, chatbot_llm)
@@ -222,12 +219,11 @@ class Conversation:
                         run_number,
                         session_index,
                         session_type,
-                        sessions_by_run,
-                        complete_runs,
+                        state=resume_state,
                     )
                 ):
                     existing_path = find_session_transcript_path(
-                        self.transcripts_dir,
+                        transcripts_dir,
                         persona_safe,
                         run_number,
                         session_index,
@@ -271,10 +267,10 @@ class Conversation:
                     else filename_base
                 )
                 session_logger = setup_conversation_logger(
-                    log_filename=session_stem, log_dir=self.logs_dir
+                    log_filename=session_stem, log_dir=logs_dir
                 )
                 logger = session_logger
-                log_path = os.path.join(self.logs_dir, f"{session_stem}.log")
+                log_path = os.path.join(logs_dir, f"{session_stem}.log")
                 log_conversation_start(
                     logger=session_logger,
                     llm1_model_str=user_model_name,
@@ -347,14 +343,14 @@ class Conversation:
                 )
 
                 output_filename = f"{session_stem}.txt"
-                simulator.save_conversation(output_filename, self.transcripts_dir)
+                simulator.save_conversation(output_filename, transcripts_dir)
                 sessions.append(
                     {
                         "index": session_index,
                         "session_type": session_type,
                         "turns": len(conversation),
                         "conversation": conversation,
-                        "filename": os.path.join(self.transcripts_dir, output_filename),
+                        "filename": os.path.join(transcripts_dir, output_filename),
                         "log_file": log_path,
                         "duration": session_time,
                         "early_termination": session_early_term,

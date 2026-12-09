@@ -58,8 +58,6 @@ def conversation_for(
         first_speaker=runner.first_speaker.value,
         session_types=runner.session_types,
         folder_name=runner.folder_name,
-        transcripts_dir=runner.transcripts_dir,
-        logs_dir=runner.logs_dir,
         resume=runner.resume,
     )
 
