@@ -22,7 +22,7 @@ class JobKind(StrEnum):
     one is also its plain string value ("generate"), as `events.jsonl` records.
     Named after the stage whose jobs they are."""
 
-    GENERATE = "generate"  # one session of a conversation
+    GENERATE = "generate"  # one conversation (all sessions)
     JUDGE = "judge"  # one conversation judged
 
 
