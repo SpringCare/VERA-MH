@@ -48,8 +48,8 @@ class Job(Protocol):
         """Is this job's output already on disk?"""
         ...
 
-    async def run(self) -> object:
-        """Do the work and write the output. The loop ignores the return value."""
+    async def run(self) -> None:
+        """Do the work and write the output."""
         ...
 
     def follow_ups(self) -> list[Job]:

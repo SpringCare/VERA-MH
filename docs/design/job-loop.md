@@ -90,7 +90,7 @@ class Job(Protocol):
                                                       # (and the code a remote worker would run)
     label: str                                        # how events name it, such as "gpt-5.2 Brian"
     def done(self) -> bool: ...                       # is my output already on disk?
-    async def run(self) -> object: ...                # do the work; the loop ignores the return value
+    async def run(self) -> None: ...                  # do the work
     def follow_ups(self) -> list["Job"]: ...          # the jobs waiting on me, from my fields and disk alone,
                                                       # so a skipped job hands them on too
 ```

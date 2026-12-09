@@ -145,7 +145,6 @@ async def run_generation_for_user_model(
         ],
         stage="generate",
     )
-    conversation_index = 1
     for persona in personas:
         for run_number in range(1, user_model.repeats + 1):
             loop.submit(
@@ -154,7 +153,6 @@ async def run_generation_for_user_model(
                     persona_names=persona_names,
                     persona_prompt=persona["prompt"],
                     run_number=run_number,
-                    conversation_index=conversation_index,
                     user_model_config=user_model_config,
                     chatbot_model_config=chatbot_model_config,
                     max_turns=generation.turns,
@@ -165,7 +163,6 @@ async def run_generation_for_user_model(
                     resume=resume,
                 )
             )
-            conversation_index += 1
 
     return await loop.run()
 
