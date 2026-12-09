@@ -41,7 +41,7 @@ class Conversation:
     sessions so providers can keep conversation state between sessions.
 
     Attributes:
-        persona_name: Persona name used in transcript filenames and results.
+        persona_name: Persona name used in transcript filenames and the job label.
         persona_names: Names of all selected personas, used to match filenames.
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
@@ -207,13 +207,18 @@ class Conversation:
             raise
         except Exception as exc:
             if logger is not None:
+                marker = (
+                    "CONVERSATION FAILED"
+                    if isinstance(exc, LLMGenerationFailed)
+                    else "RUN FAILED"
+                )
                 logger.error(
-                    "RUN FAILED | persona=%s run=%s error=%s",
+                    "%s | persona=%s run=%s error=%s",
+                    marker,
                     persona_name,
                     run_number,
-                    str(exc),
+                    exc,
                 )
-            print(f"Skipped conversation ({persona_name}, run {run_number}): {exc}")
             raise
         finally:
             # Close the active log and whichever clients were created.

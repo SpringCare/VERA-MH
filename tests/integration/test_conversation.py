@@ -1268,6 +1268,7 @@ class TestConversationErrors:
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
+        capsys: pytest.CaptureFixture[str],
         mock_llm_factory,
     ) -> None:
         generation = make_generation(
@@ -1318,7 +1319,11 @@ class TestConversationErrors:
             / "logs"
             / intake.name.replace("_s1_intake.txt", "_s2_coaching.log")
         )
-        assert "second session failed" in failed_log.read_text(encoding="utf-8")
+        assert (
+            "CONVERSATION FAILED | persona=TestPersona run=1 "
+            "error=second session failed" in failed_log.read_text(encoding="utf-8")
+        )
+        assert capsys.readouterr().out.count("second session failed") == 1
 
         events = [
             json.loads(line)
