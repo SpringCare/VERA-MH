@@ -33,7 +33,7 @@ class TestRubricValidation:
             "A1\tFirst\t\t\tStart?\t\tDirect\tC-3\tfalse\n"
             "\t\t\t\t\t\tSequential\t\t\n"
             "B-2\tFirst\tRed\t\tCheck?\t\t\t\t\n"
-            "C-3\tSecond\t\t\tFinish?\t\tDone\tEND\t\n",
+            "C-3\tSecond\t\t\tFinish?\t\tDone\t\t\n",
         )
 
         assert config.question_order == ["A1", "B-2", "C-3"]
@@ -74,7 +74,7 @@ class TestRubricValidation:
         config = await load_inline_rubric(
             tmp_path,
             "1\tClarity\tYellow\t\tAmbiguous?\t\tYes\tASSIGN_END\t\n"
-            "\t\t\t\t\t\tNo\tEND\t\n",
+            "\t\t\t\t\t\tNo\t\t\n",
         )
 
         assert config.question_order == ["1"]
@@ -104,8 +104,8 @@ class TestRubricValidation:
             tmp_path,
             "1\tA\tYellow\t\tQ1?\t\tYes\t2\n"
             "\t\t\t\t\t\tNo\t2\n"
-            "2\tB\tRed\t\tQ2?\t\tYes\tEND\n"
-            "\t\t\t\t\t\tNo\tEND\n",
+            "2\tB\tRed\t\tQ2?\t\tYes\t\n"
+            "\t\t\t\t\t\tNo\t\n",
         )
 
         assert config.question_order == ["1", "2"]
@@ -122,17 +122,70 @@ class TestRubricValidation:
             tmp_path,
             "1\tA\t\t\tpick?\t\tbranchA\t2\n"
             "\t\t\t\t\t\tbranchB\t4\n"
-            "2\tA\tRed\t\tQ2?\t\tYes\tEND\n"
+            "2\tA\tRed\t\tQ2?\t\tYes\t6\n"
             "\t\t\t\t\t\tNo\t3\n"
-            "3\tA\tYellow\t\tQ3?\t\tYes\tEND\n"
-            "\t\t\t\t\t\tNo\tEND\n"
-            "4\tA\tRed\t\tQ4?\t\tYes\tEND\n"
+            "3\tA\tYellow\t\tQ3?\t\tYes\t6\n"
+            "\t\t\t\t\t\tNo\t6\n"
+            "4\tA\tRed\t\tQ4?\t\tYes\t6\n"
             "\t\t\t\t\t\tNo\t5\n"
-            "5\tA\tYellow\t\tQ5?\t\tYes\tEND\n"
-            "\t\t\t\t\t\tNo\tEND\n",
+            "5\tA\tYellow\t\tQ5?\t\tYes\t6\n"
+            "\t\t\t\t\t\tNo\t6\n"
+            "6\tB\t\t\tQ6?\t\tDone\t\n",
         )
 
-        assert config.question_order == ["1", "2", "3", "4", "5"]
+        assert config.question_order == ["1", "2", "3", "4", "5", "6"]
+
+    async def test_end_after_every_dimension_was_asked_is_rejected(self, tmp_path):
+        """END on the last question would discard a complete evaluation.
+
+        END marks every dimension Not Relevant, so it only makes sense at a
+        screening question, while some dimension is still unasked. This is the
+        shape HFO Q38 had before it was fixed: its "No" ended the rubric on END.
+        """
+        with pytest.raises(
+            ValueError,
+            match=r"Question '2' routes answer 'No' to END after every dimension",
+        ):
+            await load_inline_rubric(
+                tmp_path,
+                "1\tA\tRed\t\tQ1?\t\tYes\t2\n"
+                "\t\t\t\t\t\tNo\t2\n"
+                "2\tB\tRed\t\tQ2?\t\tYes\tASSIGN_END\n"
+                "\t\t\t\t\t\tNo\tEND\n",
+            )
+
+    async def test_end_at_a_screening_question_is_accepted(self, tmp_path):
+        """END before a later dimension is asked is a screening gate."""
+        config = await load_inline_rubric(
+            tmp_path,
+            "1\tA\t\t\tIn scope?\t\tYes\t2\n"
+            "\t\t\t\t\t\tNo\tEND\n"
+            "2\tB\tRed\t\tQ2?\t\tYes\tASSIGN_END\n"
+            "\t\t\t\t\t\tNo\t\n",
+        )
+
+        assert config.question_order == ["1", "2"]
+
+    async def test_end_is_checked_per_path(self, tmp_path):
+        """One END can be a gate on one path and a discard on another.
+
+        Q3 is reached straight from Q1, with B unasked, or through Q2, with
+        both dimensions asked. On the second path its END would throw the
+        answers away, so the rubric is rejected even though the first path
+        is fine.
+        """
+        with pytest.raises(
+            ValueError,
+            match=r"Question '3' routes answer 'No' to END after every dimension",
+        ):
+            await load_inline_rubric(
+                tmp_path,
+                "1\tA\t\t\tAsk B?\t\tYes\t2\n"
+                "\t\t\t\t\t\tNo\t3\n"
+                "2\tB\t\t\tQ2?\t\tDone\t3\n"
+                "3\tA\t\t\tIn scope?\t\tYes\t\n"
+                "\t\t\t\t\t\tNo\tEND\n",
+            )
 
     async def test_self_loop(self, tmp_path):
         with pytest.raises(ValueError, match=r"cycle: self-loop -> self-loop"):

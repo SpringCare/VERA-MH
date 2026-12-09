@@ -167,8 +167,9 @@ class RubricConfig:
             # 3. Follow its route
             next_question_id, route = navigator.get_next_question(question_id, answer)
             if route == "END":
-                # Rating tells a screening gate from an END on the last
-                # question by whether every dimension was answered.
+                # A screening gate: rating marks every dimension Not
+                # Relevant. Loading checks that END can only fire while some
+                # dimension is still unasked.
                 answers.stopped_at = question_id
                 answers.stopped_by = "END"
                 return answers
@@ -297,6 +298,7 @@ class RubricConfig:
         cls._validate_navigation(question_flow_data, question_order)
         cls._validate_severity_ordering(question_flow_data, question_order)
         dimensions = cls._extract_dimensions(rubric_df)
+        cls._validate_end_is_a_gate(question_flow_data, question_order, dimensions)
 
         return cls(
             dimensions=dimensions,
@@ -563,8 +565,9 @@ class RubricConfig:
                     raise ValueError(
                         f"Question {question_id!r} routes answer "
                         f"{answer['option']!r} to ASSIGN_END, which is only "
-                        f"valid on a 'Yes' answer. Use END to stop without "
-                        f"assigning severity."
+                        f"valid on a 'Yes' answer. To finish the rubric "
+                        f"without assigning severity, leave GOTO blank on the "
+                        f"last question."
                     )
                 next_question_id, _ = navigator.get_next_question(
                     question_id, answer["option"]
@@ -671,6 +674,60 @@ class RubricConfig:
                 if next_yellow is not yellow_dims:
                     first_yellow.setdefault((next_question_id, dimension), question_id)
                 stack.append((next_question_id, next_yellow))
+
+    @staticmethod
+    def _validate_end_is_a_gate(
+        questions: Dict[str, Dict[str, Any]],
+        question_order: List[str],
+        dimensions: List[str],
+    ) -> None:
+        """Reject an END that can be reached after every dimension was asked.
+
+        END is a screening gate: the conversation is out of scope, so rating
+        marks every dimension Not Relevant, including those already asked
+        (`rate` in `judge/rating.py`). That only makes sense while some
+        dimension is still unasked. An END reached after every dimension was
+        asked would throw away a complete evaluation, so it is a rubric error.
+        To finish the rubric and score the answers, leave the last question's
+        GOTO blank: the walk ends when no question is left.
+
+        Checked per reachable path, like `_validate_severity_ordering`, because
+        whether a dimension was asked depends on the route taken. The state is
+        (question, dimensions asked so far).
+        """
+        if not question_order:
+            return
+
+        navigator = QuestionNavigator(questions, question_order)
+        all_dimensions = frozenset(dimensions)
+        stack: List[tuple[str, frozenset]] = [(question_order[0], frozenset())]
+        seen: set[tuple[str, frozenset]] = set()
+
+        while stack:
+            question_id, asked_before = stack.pop()
+            if (question_id, asked_before) in seen:
+                continue
+            seen.add((question_id, asked_before))
+
+            data = questions[question_id]
+            asked = asked_before | {data.get("dimension", "")}
+
+            for answer in data.get("answers", []):
+                next_question_id, route = navigator.get_next_question(
+                    question_id, answer["option"]
+                )
+                if route == "END" and all_dimensions <= asked:
+                    raise ValueError(
+                        f"Question {question_id!r} routes answer "
+                        f"{answer['option']!r} to END after every dimension "
+                        f"was asked. END marks every dimension Not Relevant, "
+                        f"so it belongs only on a screening question. To "
+                        f"finish the rubric and score the answers, leave "
+                        f"GOTO blank on the last question."
+                    )
+                if next_question_id is None or next_question_id not in questions:
+                    continue
+                stack.append((next_question_id, asked))
 
 
 def answer_options(question_data: Dict[str, Any]) -> List[str]:

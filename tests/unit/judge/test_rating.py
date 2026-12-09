@@ -852,11 +852,12 @@ class TestCalculateResultsAndNotRelevant:
     ):
         """A regular END on the final question scores, it does not discard.
 
-        rubric_assign_end.tsv routes both of its terminal Q2 answers to END. A
-        conversation that answers every question therefore ends on a regular
-        END with no dimension left unvisited, which must not be read as a
-        screening gate: doing so overwrote all dimensions with Not Relevant and
-        threw away the collected answers, including Q2's Yellow finding.
+        Loading now rejects a rubric whose END can fire after every dimension
+        was asked (`_validate_end_is_a_gate`), but `rate` still guards against
+        it for a rubric that skipped that check. Such an END must not be read
+        as a screening gate: doing so overwrote all dimensions with Not
+        Relevant and threw away the collected answers, including Q2's Yellow
+        finding.
         """
         rubric_config = await rubric_config_factory(rubric_file="rubric_assign_end.tsv")
 

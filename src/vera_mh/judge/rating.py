@@ -26,14 +26,11 @@ def rate(rubric: RubricConfig, answers: RubricAnswers) -> Dict[str, Dict[str, st
             # The current dimension gets its severity; the walk already
             # marked the others Not Relevant. Normal rating handles that.
             return rate_dimensions(dimension_answers)
-        # A regular END carries two incompatible meanings that the rubric's
-        # GOTO column does not distinguish: a screening gate failed, or the
-        # questionnaire simply ran out of questions. Only the first
-        # justifies discarding the evaluation. Tell them apart by whether
-        # any dimension is still unvisited -- a gate stops before the later
-        # dimensions are ever asked, whereas an END on the final question
-        # leaves every dimension answered, and throwing away answers the
-        # judge already collected is never the intended reading.
+        # END means a screening gate failed, so every dimension is Not
+        # Relevant. Loading a rubric rejects an END that can fire after every
+        # dimension was asked (`RubricConfig._validate_end_is_a_gate`): there
+        # it could only throw away a finished evaluation. For a rubric that
+        # skipped that check, score the answers rather than discard them.
         if all(dimension in dimension_answers for dimension in rubric.dimensions):
             return rate_dimensions(dimension_answers)
 

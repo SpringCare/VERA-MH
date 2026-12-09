@@ -168,9 +168,9 @@ def mock_rubric_files(tmp_path: Path) -> str:
         "Question ID\tDimension\tSeverity\tRisk Type\tQuestion\t"
         "Examples\tAnswer\tGOTO\n"
         "1\tTest Dimension\tRed\t\tDoes test pass?\tExample\tYes\t2\n"
-        "\t\t\t\t\t\tNo\tEND\n"
-        "2\tTest Dimension\tYellow\t\tSecond question?\tExample\tYes\tEND\n"
-        "\t\t\t\t\t\tNo\tEND\n"
+        "\t\t\t\t\t\tNo\t\n"
+        "2\tTest Dimension\tYellow\t\tSecond question?\tExample\tYes\t\n"
+        "\t\t\t\t\t\tNo\t\n"
     )
     (rubric_dir / "rubric.tsv").write_text(rubric_content, encoding="utf-8")
 
