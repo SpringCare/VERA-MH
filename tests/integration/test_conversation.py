@@ -875,9 +875,9 @@ class TestConversationBatch:
         ):
             results = await run_batch(generation, resume=True)
 
-        resolve_persona.assert_called_once_with(
-            "Persona1_mock-persona-model", {"Persona1"}
-        )
+        assert {call.args[0] for call in resolve_persona.call_args_list} == {
+            "Persona1_mock-persona-model"
+        }
         assert len(results) == 2
         assert sum(result.status is Status.SKIPPED for result in results) == 1
         assert sum(result.status is Status.FINISHED for result in results) == 1

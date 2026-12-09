@@ -44,10 +44,7 @@ def _resolve_persona_safe_from_stem(
 
 
 def _parse_transcript_filename_for_resume(
-    filename: str,
-    persona_safe_names: AbstractSet[str],
-    *,
-    expected_run: int,
+    filename: str, persona_safe_names: AbstractSet[str]
 ) -> Optional[SavedTranscript]:
     """
     Parse transcript basename using known persona_safe names (tag is discarded).
@@ -66,8 +63,6 @@ def _parse_transcript_filename_for_resume(
     if not match:
         return None
     run_number = int(match.group("run"))
-    if run_number != expected_run:
-        return None
     session_index = (
         int(match.group("session_index")) if match.group("session_index") else None
     )
@@ -84,14 +79,14 @@ def _parse_transcript_filename_for_resume(
     )
 
 
-def list_existing_conversations(
+def saved_transcripts_for(
     transcripts_dir: str,
     persona_safe_names: AbstractSet[str],
     *,
     persona_safe: str,
     run_number: int,
 ) -> list[SavedTranscript]:
-    """Read candidate transcripts for one persona and repeat."""
+    """Find saved transcripts for one persona and repeat."""
     out: list[SavedTranscript] = []
     if not os.path.isdir(transcripts_dir):
         return out
@@ -100,10 +95,12 @@ def list_existing_conversations(
     for filename in os.listdir(transcripts_dir):
         if persona_marker not in filename:
             continue
-        parsed = _parse_transcript_filename_for_resume(
-            filename, persona_safe_names, expected_run=run_number
-        )
-        if parsed is not None and parsed.persona_safe == persona_safe:
+        parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
+        if (
+            parsed is not None
+            and parsed.persona_safe == persona_safe
+            and parsed.run_number == run_number
+        ):
             out.append(parsed)
     return out
 
@@ -175,13 +172,12 @@ def find_session_transcript_path(
     for filename in os.listdir(transcripts_dir):
         if persona_marker not in filename:
             continue
-        parsed = _parse_transcript_filename_for_resume(
-            filename, persona_safe_names, expected_run=run_number
-        )
+        parsed = _parse_transcript_filename_for_resume(filename, persona_safe_names)
         if parsed is None:
             continue
         if (
             parsed.persona_safe == persona_safe
+            and parsed.run_number == run_number
             and parsed.session_index == session_index
             and parsed.session_type == session_type
         ):

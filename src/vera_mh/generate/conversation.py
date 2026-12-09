@@ -28,7 +28,7 @@ from .transcripts import (
     build_resume_state,
     find_session_transcript_path,
     has_existing_transcript,
-    list_existing_conversations,
+    saved_transcripts_for,
     session_transcript_exists,
 )
 
@@ -129,11 +129,12 @@ class Conversation:
 
     def done(self) -> bool:
         """Check completion with the configured sessions and legacy filename rules."""
+        # A new run never reuses transcripts. Only --into resumes.
         if not self.resume:
             return False
 
         persona_safe = persona_token_for_transcript_stem(self.persona_name)
-        existing = list_existing_conversations(
+        existing = saved_transcripts_for(
             self.transcripts_dir,
             self._normalized_persona_names(),
             persona_safe=persona_safe,
@@ -204,7 +205,7 @@ class Conversation:
                 self._normalized_persona_names() if resume_sessions else set()
             )
             existing = (
-                list_existing_conversations(
+                saved_transcripts_for(
                     transcripts_dir,
                     normalized_persona_names,
                     persona_safe=persona_safe,
