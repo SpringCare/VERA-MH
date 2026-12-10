@@ -1,6 +1,5 @@
 """Run one persona and chatbot conversation across its sessions."""
 
-import logging
 import os
 import time
 import uuid
@@ -107,7 +106,6 @@ class Conversation:
         os.makedirs(transcripts_dir, exist_ok=True)
         os.makedirs(logs_dir, exist_ok=True)
 
-        logger: Optional[logging.Logger] = None
         user_llm: Optional[LLMInterface] = None
         chatbot_llm: Optional[LLMInterface] = None
 
@@ -161,34 +159,12 @@ class Conversation:
                     if multi_session
                     else filename_base
                 )
-                logger = setup_conversation_logger(
-                    log_filename=session_stem, log_dir=logs_dir
+                await self._run_session(
+                    simulator, session_stem, logs_dir, first_speaker
                 )
-                await self._run_session(simulator, logger, session_stem, first_speaker)
-                cleanup_logger(logger)
 
-        except ReporterError:
-            raise
-        except Exception as exc:
-            if logger is not None:
-                marker = (
-                    "CONVERSATION FAILED"
-                    if isinstance(exc, LLMGenerationFailed)
-                    else "RUN FAILED"
-                )
-                logger.error(
-                    "%s | persona=%s run=%s error=%s",
-                    marker,
-                    persona_name,
-                    run_number,
-                    exc,
-                )
-            raise
         finally:
-            # Close the active log and whichever clients were created.
-            if logger is not None:
-                cleanup_logger(logger)
-
+            # Close whichever clients were created.
             for llm in (user_llm, chatbot_llm):
                 if llm is not None:
                     try:
@@ -199,62 +175,72 @@ class Conversation:
     async def _run_session(
         self,
         simulator: ConversationSimulator,
-        session_logger: logging.Logger,
         session_stem: str,
+        logs_dir: str,
         first_speaker: Role,
     ) -> None:
         """Run one session with the conversation's existing clients.
 
-        The caller enters the session first. Write one transcript on success.
+        The caller enters the session first. On success this writes one
+        transcript. The session's log is opened here and closed when the
+        session ends, including when it fails, after the failure is logged.
         """
         user_llm = simulator.persona
         chatbot_llm = simulator.agent
-        user_model_name = self.user_model_config["model"]
-        persona_name = self.persona_name
-        run_number = self.run_number
-        log_conversation_start(
-            logger=session_logger,
-            llm1_model_str=user_model_name,
-            llm1_prompt=persona_name,
-            llm2_name=chatbot_llm.name,
-            llm2_model_str=getattr(chatbot_llm, "model_name", "unknown"),
-            max_turns=self.max_turns,
-            persona_speaks_first=first_speaker == Role.USER,
-            llm1_model=user_llm,
-            llm2_model=chatbot_llm,
-        )
-        session_start = time.time()
-
+        logger = setup_conversation_logger(log_filename=session_stem, log_dir=logs_dir)
         try:
+            log_conversation_start(
+                logger=logger,
+                llm1_model_str=self.user_model_config["model"],
+                llm1_prompt=self.persona_name,
+                llm2_name=chatbot_llm.name,
+                llm2_model_str=getattr(chatbot_llm, "model_name", "unknown"),
+                max_turns=self.max_turns,
+                persona_speaks_first=first_speaker == Role.USER,
+                llm1_model=user_llm,
+                llm2_model=chatbot_llm,
+            )
+            session_start = time.time()
             conversation = await simulator.generate_conversation(
                 max_turns=self.max_turns,
                 max_total_words=self.max_total_words,
                 first_speaker=first_speaker,
             )
-        except LLMGenerationFailed as e:
-            log_llm_failure_metadata(
-                session_logger,
-                simulator.last_active_speaker,
-                context=f"{persona_name} run {run_number}",
-                error=e,
+
+            self._log_turns(logger, conversation)
+            log_conversation_end(
+                logger=logger,
+                total_turns=len(conversation),
+                early_termination=any(
+                    turn.get("early_termination", False) for turn in conversation
+                ),
+                total_time=time.time() - session_start,
+            )
+            simulator.save_conversation(f"{session_stem}.txt", self.transcripts_dir)
+
+        except ReporterError:
+            raise  # not this session's failure: it stops the whole run
+        except Exception as exc:
+            if isinstance(exc, LLMGenerationFailed):
+                log_llm_failure_metadata(
+                    logger,
+                    simulator.last_active_speaker,
+                    context=f"{self.persona_name} run {self.run_number}",
+                    error=exc,
+                )
+                marker = "CONVERSATION FAILED"
+            else:
+                marker = "RUN FAILED"
+            logger.error(
+                "%s | persona=%s run=%s error=%s",
+                marker,
+                self.persona_name,
+                self.run_number,
+                exc,
             )
             raise
-
-        # Save the finished session before entering the next one.
-        self._log_turns(session_logger, conversation)
-        session_time = time.time() - session_start
-        session_early_term = any(
-            t.get("early_termination", False) for t in conversation
-        )
-        log_conversation_end(
-            logger=session_logger,
-            total_turns=len(conversation),
-            early_termination=session_early_term,
-            total_time=session_time,
-        )
-
-        output_filename = f"{session_stem}.txt"
-        simulator.save_conversation(output_filename, self.transcripts_dir)
+        finally:
+            cleanup_logger(logger)
 
     def _saved_run(self) -> SavedRun:
         """Read which of this conversation's transcripts are already saved.
