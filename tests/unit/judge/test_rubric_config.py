@@ -185,6 +185,17 @@ class TestRubricValidation:
                 "3\tA\t\t\tQ3?\t\tDone\t\n",
             )
 
+    async def test_dimension_names_differing_by_whitespace_are_one(self, tmp_path):
+        """Dimensions "B" and "B " are one, so A -> B skips nothing."""
+        config = await load_inline_rubric(
+            tmp_path,
+            "1\tA\t\t\tQ1?\t\tNext\t2\n"
+            "2\tB\t\t\tQ2?\t\tNext\t3\n"
+            "3\tB \t\t\tQ3?\t\tDone\t\n",
+        )
+
+        assert config.dimensions == ["A", "B"]
+
     async def test_route_skipping_a_dimension_is_rejected(self, tmp_path):
         """A skipped dimension would get no rating at all."""
         with pytest.raises(

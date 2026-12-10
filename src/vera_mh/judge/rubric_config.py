@@ -364,14 +364,16 @@ class RubricConfig:
             rubric_df: Loaded rubric DataFrame
 
         Returns:
-            List of unique dimension names
+            List of unique dimension names, in the order they first appear
         """
-        dimensions = [
-            d.strip()
-            for d in rubric_df[COL_DIMENSION].dropna().unique()
+        stripped = [
+            str(d).strip()
+            for d in rubric_df[COL_DIMENSION].dropna()
             if d and str(d).strip() != "nan"
         ]
-        return dimensions
+        # Deduplicate after stripping, so "B" and "B " are one dimension, as
+        # they are for the questions (`_parse_rubric` strips them too).
+        return list(dict.fromkeys(stripped))
 
     @staticmethod
     def _parse_rubric(
