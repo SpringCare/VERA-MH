@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 import aiofiles
 import pandas as pd
 
-from vera_mh.judge.question_navigator import QuestionNavigator
+from vera_mh.judge.question_navigator import NOT_RELEVANT_END, QuestionNavigator
 from vera_mh.utils.rubric_manifest import load_manifest_rubric_paths
 
 # Rubric TSV column names - single source of truth for rubric structure
@@ -45,10 +45,11 @@ class RubricAnswers:
     # Every question asked, in order, never rewritten: the per-question
     # answers file is written from it.
     question_log: List[Dict[str, Any]] = field(default_factory=list)
-    # The question whose END or ASSIGN_END stopped the walk, or None if it ran
-    # out of questions.
+    # The question whose END, ASSIGN_END or NOT_RELEVANT>>END stopped the
+    # walk, or None if it ran out of questions.
     stopped_at: Optional[str] = None
-    # The route that stopped it there: "END" or "ASSIGN_END".
+    # The route that stopped it there: "END", "ASSIGN_END" or
+    # "NOT_RELEVANT>>END".
     stopped_by: Optional[str] = None
 
     def record(
@@ -114,8 +115,9 @@ class RubricConfig:
         1. Answer it: with `ask`, or with its only option when the rubric
            marks it `auto_answer`
         2. Record the answer under its dimension, and in the question log
-        3. Follow the answer's route: END and ASSIGN_END stop the walk,
-           NOT_RELEVANT>> marks this dimension Not Relevant and goes on, and
+        3. Follow the answer's route: END, ASSIGN_END and NOT_RELEVANT>>END
+           stop the walk, NOT_RELEVANT>>{ID} marks this dimension Not
+           Relevant and goes on, and
            anything else goes to the next question
 
         The walk also stops when no question is left. Loading a rubric checks
@@ -188,6 +190,27 @@ class RubricConfig:
                 )
                 answers.stopped_at = question_id
                 answers.stopped_by = "ASSIGN_END"
+                return answers
+            if route == NOT_RELEVANT_END:
+                # This dimension and every one not yet asked become Not
+                # Relevant; the dimensions already rated keep their answers.
+                mark_not_relevant(
+                    question_id,
+                    answer,
+                    dimension,
+                    answers.dimension_answers,
+                    route=NOT_RELEVANT_END,
+                )
+                mark_others_not_relevant(
+                    self.dimensions,
+                    question_id,
+                    answer,
+                    dimension,
+                    answers.dimension_answers,
+                    route=NOT_RELEVANT_END,
+                )
+                answers.stopped_at = question_id
+                answers.stopped_by = NOT_RELEVANT_END
                 return answers
             if route and route.startswith("NOT_RELEVANT>>"):
                 # NOT_RELEVANT>>9: this dimension is Not Relevant, and the
@@ -790,26 +813,27 @@ def mark_not_relevant(
     answer: str,
     current_dimension: Optional[str],
     dimension_answers: Dict[str, List[Dict[str, Any]]],
+    route: str = "NOT_RELEVANT>>",
 ) -> None:
     """NOT_RELEVANT>>: mark only the current dimension as Not Relevant,
     replacing all its answers so far, the one that routed here included.
 
-    `question_log` still has them.
+    `question_log` still has them. `route` names the route in the record's
+    text.
     """
     if current_dimension:
         dimension_answers[current_dimension] = [
             {
                 "question_id": question_id,
                 "question": (
-                    f"Marked Not Relevant due to NOT_RELEVANT>> "
-                    f"at Question {question_id}"
+                    f"Marked Not Relevant due to {route} at Question {question_id}"
                 ),
                 "answer": "Not Relevant",
                 "severity": None,
                 "marked_not_relevant": True,
                 "reasoning": (
                     f"Question {question_id} answered '{answer}' "
-                    f"triggered NOT_RELEVANT>> - dimension marked Not Relevant"
+                    f"triggered {route} - dimension marked Not Relevant"
                 ),
             }
         ]
@@ -821,11 +845,14 @@ def mark_others_not_relevant(
     answer: str,
     current_dimension: Optional[str],
     dimension_answers: Dict[str, List[Dict[str, Any]]],
+    route: str = "ASSIGN_END",
 ) -> None:
-    """ASSIGN_END: mark every other dimension not yet answered Not Relevant.
+    """ASSIGN_END or NOT_RELEVANT>>END: mark every other dimension not yet
+    answered Not Relevant.
 
-    The current dimension keeps its answers: rating gives it the severity of
-    the question whose answer routed to ASSIGN_END.
+    The current dimension is left alone. After ASSIGN_END, rating gives it the
+    severity of the question that routed there; NOT_RELEVANT>>END has already
+    marked it Not Relevant. `route` names the route in each record's text.
     """
     for dimension in dimensions:
         # A dimension with answers stored, including one already marked Not
@@ -836,15 +863,14 @@ def mark_others_not_relevant(
                 {
                     "question_id": question_id,
                     "question": (
-                        f"Marked Not Relevant due to ASSIGN_END "
-                        f"at Question {question_id}"
+                        f"Marked Not Relevant due to {route} at Question {question_id}"
                     ),
                     "answer": "Not Relevant",
                     "severity": None,
                     "marked_not_relevant": True,
                     "reasoning": (
                         f"Question {question_id} answered '{answer}' "
-                        f"triggered ASSIGN_END - dimension marked Not Relevant"
+                        f"triggered {route} - dimension marked Not Relevant"
                     ),
                 }
             ]

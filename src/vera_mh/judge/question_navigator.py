@@ -2,6 +2,10 @@
 
 from typing import Any, Dict, List, Optional
 
+# Marks the current dimension Not Relevant, and every dimension not yet asked,
+# then stops. The dimensions already rated keep their ratings.
+NOT_RELEVANT_END = "NOT_RELEVANT>>END"
+
 
 class QuestionNavigator:
     """Handles navigation through questions based on rubric flow logic."""
@@ -46,7 +50,8 @@ class QuestionNavigator:
             Tuple of (next_question_id, goto_value):
             - next_question_id: ID of the next question to ask, or None if end of flow
             - goto_value: The GOTO value from the answer
-                ("END", "ASSIGN_END", question ID, or None)
+                ("END", "ASSIGN_END", "NOT_RELEVANT>>END", "NOT_RELEVANT>>{ID}",
+                question ID, or None)
         """
         if current_question_id not in self.question_flow_data:
             return None, None
@@ -85,6 +90,9 @@ class QuestionNavigator:
                             "ASSIGN_END",
                         ] and not goto_value.startswith("NOT_RELEVANT>>"):
                             next_question_id = goto_value
+                        elif goto_value == NOT_RELEVANT_END:
+                            # Stops the walk: no next question.
+                            next_question_id = None
                         elif goto_value.startswith("NOT_RELEVANT>>"):
                             # Extract the question ID after NOT_RELEVANT>>
                             next_question_id = goto_value.split(">>")[1]

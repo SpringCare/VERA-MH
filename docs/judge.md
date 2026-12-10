@@ -25,6 +25,7 @@ There are, of course, exceptions and special cases:
 - To finish the rubric and score the answers, leave `GOTO` blank on the last question: the walk ends when no question is left
 - `ASSIGN_END` means assign the current `Severity` level, and then skip all the other dimensions. It is only valid on a `Yes` answer, since `Severity` describes a finding; a rubric putting it on any other option is rejected at load
 - `NOT_RELEVANT>>XXX` means assign not relevant to the dimension, but then go to question ID `XXX`. this is done to avoid confusion between "Not relevant" as a possible answer and `Not Relevant` as a dimension scoring; The fact that an answer to a question is not relevant, does not imply that the dimension as a whole is `Not Relevant`; The question flow might trigger futher questions. 
+- `NOT_RELEVANT>>END` means assign not relevant to the dimension and to every dimension not asked yet, then stop. Unlike `END`, the dimensions already rated keep their ratings
 
 
 Other notes:

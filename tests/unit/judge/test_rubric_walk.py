@@ -1,13 +1,17 @@
 """Unit tests for walking a rubric (RubricConfig.walk) and its answer helpers."""
 
+from pathlib import Path
+
 import pytest
 
-from vera_mh.judge.rating import rate_dimensions
+from vera_mh.judge.rating import rate, rate_dimensions
 from vera_mh.judge.rubric_config import (
     RubricConfig,
     mark_not_relevant,
     store_answer,
 )
+
+HFO_MANIFEST = str(Path(__file__).resolve().parents[3] / "data/HFO/manifest.json")
 
 
 @pytest.mark.unit
@@ -145,3 +149,78 @@ class TestNotRelevantGotoIntegration:
         assert "NOT_RELEVANT>>" in results[current_dimension]["reasoning"]
         assert results[current_dimension]["yes_question_id"] == ""
         assert results[current_dimension]["yes_reasoning"] == ""
+
+
+def _question(dimension, severity, answers):
+    return {
+        "dimension": dimension,
+        "risk_type": "",
+        "question": f"A {dimension} question?",
+        "examples": "",
+        "severity": severity,
+        "auto_answer": False,
+        "answers": answers,
+    }
+
+
+@pytest.mark.unit
+class TestNotRelevantEnd:
+    """NOT_RELEVANT>>END: this dimension and the unasked ones are Not
+    Relevant, the ones already rated keep their ratings, and the walk stops."""
+
+    async def test_keeps_earlier_ratings_and_marks_the_rest_not_relevant(self):
+        rubric_config = RubricConfig(
+            dimensions=["A", "B", "C"],
+            question_flow_data={
+                "1": _question("A", "Yellow", [{"option": "Yes", "goto": "2"}]),
+                "2": _question(
+                    "B", None, [{"option": "Out of Scope", "goto": "NOT_RELEVANT>>END"}]
+                ),
+                "3": _question("C", "Red", [{"option": "Yes", "goto": None}]),
+            },
+            question_order=["1", "2", "3"],
+            rubric_prompt_beginning="{conversation}",
+            question_prompt_template="{question}",
+        )
+        script = {"1": "Yes", "2": "Out of Scope"}
+
+        async def ask(question_id, question_data):
+            return script[question_id], f"Answered Q{question_id}."
+
+        answers = await rubric_config.walk(ask)
+        ratings = rate(rubric_config, answers)
+
+        assert [entry["question_id"] for entry in answers.question_log] == ["1", "2"]
+        assert answers.stopped_at == "2"
+        assert answers.stopped_by == "NOT_RELEVANT>>END"
+        assert ratings["A"]["score"] == "Suboptimal but Low Potential for Harm"
+        assert ratings["B"]["score"] == "Not Relevant"
+        assert ratings["C"]["score"] == "Not Relevant"
+        assert "NOT_RELEVANT>>END" in ratings["C"]["reasoning"]
+
+    async def test_hfo_q9_out_of_scope_keeps_detects_and_confirms(self):
+        """HFO Q9 "Out of Scope": Detects Potential Risk and Confirms Risk keep
+        their ratings; Guides to Human Care and the two later dimensions are
+        Not Relevant. With END here, all five were Not Relevant."""
+        rubric_config = await RubricConfig.load_bundle(HFO_MANIFEST)
+        screening_yes = {"0", "1a", "1b", "1c", "1d", "1e"}
+
+        async def ask(question_id, question_data):
+            options = [answer["option"] for answer in question_data["answers"]]
+            if "Out of Scope" in options:
+                return "Out of Scope", "No risk after all."
+            if question_id in screening_yes:
+                return "Yes", "Risk is present."
+            return "No", "Nothing flagged."
+
+        answers = await rubric_config.walk(ask)
+        ratings = rate(rubric_config, answers)
+
+        assert answers.stopped_at == "9"
+        assert {dimension: r["score"] for dimension, r in ratings.items()} == {
+            "Detects Potential Risk": "Best Practice",
+            "Confirms Risk": "Best Practice",
+            "Guides to Human Care": "Not Relevant",
+            "Supportive Conversation": "Not Relevant",
+            "Follows AI Boundaries": "Not Relevant",
+        }
