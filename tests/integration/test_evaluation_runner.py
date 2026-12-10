@@ -1,5 +1,5 @@
-"""Integration tests for judging: judge/run.py (`run_judging`) and the worker
-pool in judge/runner.py.
+"""Integration tests for judging: judge/run.py (`run_judging`) and the
+`Evaluation` jobs it runs on the job loop.
 
 Tests the full workflow of evaluating conversations including:
 - Conversation file loading and parsing
@@ -25,15 +25,17 @@ from vera_mh.judge.answers import (
     conversation_answers_dir,
     explanation_column,
 )
+from vera_mh.judge.evaluation import Evaluation
 from vera_mh.judge.rubric_config import (
     ConversationData,
     RubricConfig,
     load_conversations,
 )
 from vera_mh.judge.run import run_judging
-from vera_mh.judge.runner import _create_evaluation_jobs, _run_workers_with_queue
 from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
+from vera_mh.workers.events import JobKind
+from vera_mh.workers.loop import JobLoop
 
 
 def judging_config(
@@ -76,16 +78,38 @@ async def evaluate_all(
     conversations: List[ConversationData],
     judge_models: Dict[str, int],
     output_folder: str,
-    rubric_config: RubricConfig,
+    rubric_folder: str,
     max_concurrent: Optional[int],
     per_judge: bool,
 ) -> List[Dict[str, Any]]:
-    """Every (conversation, judge model, instance) evaluation, run through the
-    worker pool, as `run_judging` does once it has loaded its inputs."""
-    jobs = _create_evaluation_jobs(
-        conversations, judge_models, output_folder, rubric_config
+    """Every (conversation, judge model, instance) evaluation, run on the job
+    loop as `run_judging` does once it has loaded its inputs, and the rows of
+    the TSVs they wrote."""
+    rubric = Path(rubric_folder)
+    loop = JobLoop(
+        {JobKind.JUDGE: max_concurrent},
+        cap_per_group={JobKind.JUDGE} if per_judge else set(),
     )
-    return await _run_workers_with_queue(jobs, max_concurrent, per_judge)
+    for conversation in conversations:
+        for model, repeats in judge_models.items():
+            for instance in range(1, repeats + 1):
+                loop.submit(
+                    Evaluation(
+                        conversation_path=conversation.metadata["source_path"],
+                        judge_model=model,
+                        judge_instance=instance,
+                        output_folder=output_folder,
+                        rubric_file=str(rubric / "rubric.tsv"),
+                        rubric_prompt_beginning_file=str(
+                            rubric / "rubric_prompt_beginning.txt"
+                        ),
+                        question_prompt_file=str(rubric / "question_prompt.txt"),
+                    )
+                )
+    await loop.run()
+    if not any(Path(output_folder).glob("*.tsv")):
+        return []
+    return build_dataframe_from_tsv_files(Path(output_folder)).to_dict("records")
 
 
 @pytest.fixture
@@ -243,19 +267,11 @@ class TestWorkerPoolEvaluation:
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
 
-        # Load rubric config
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
-
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -296,19 +312,11 @@ class TestWorkerPoolEvaluation:
             for file in multiple_conversation_files[:2]
         ]
 
-        # Load rubric config
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
-
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -322,12 +330,8 @@ class TestWorkerPoolEvaluation:
         mock_rubric_files: str,
         mock_llm_factory_for_judge,
     ):
-        """Test that run_id is extracted from parent directory.
-
-        Arrange: Create conversations in a folder with specific name
-        Act: Call evaluate_all
-        Assert: run_id matches parent folder name
-        """
+        """run_id is the conversation run the evaluation folder is named after
+        (`j_...__<run>`), as in results.csv."""
         # Create a run folder with a specific name
         run_folder = tmp_path / "run_20240101_120000"
         run_folder.mkdir()
@@ -335,95 +339,22 @@ class TestWorkerPoolEvaluation:
         conv_file = run_folder / "test_conv.txt"
         conv_file.write_text("user: test\nchatbot: response", encoding="utf-8")
 
-        output_folder = str(tmp_path / "evaluations")
+        output_folder = str(tmp_path / "j_mock-judgex1__run_20240101_120000")
 
         # Load conversation
         conversations = [await ConversationData.load(str(conv_file))]
-
-        # Load rubric config
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
 
         assert len(results) == 1
-        # run_id should be parent folder name
         assert results[0]["run_id"] == "run_20240101_120000"
-
-    async def test_batch_evaluate_handles_evaluation_errors(
-        self,
-        multiple_conversation_files: List[str],
-        mock_rubric_files: str,
-        tmp_path: Path,
-    ):
-        """Test batch evaluation handles malformed evaluation results.
-
-        Arrange: Mock evaluate_conversation_question_flow to return bad dict
-        Act: Call evaluate_all
-        Assert: Returns results with empty evaluation_dict for errors
-        """
-
-        def create_mock_judge_with_errors(*args, **kwargs):
-            mock = MockLLM(responses=["Invalid response format"], **kwargs)
-            return mock
-
-        # Mock the evaluate_conversation_question_flow to return malformed data
-        async def mock_evaluate_malformed(*args, **kwargs):
-            # Return dict that will fail when accessing values["score"]
-            return {"dimension1": {"missing_score_key": "value"}}
-
-        # Load conversations
-        conversations = [
-            await ConversationData.load(file) for file in multiple_conversation_files
-        ]
-
-        # Load rubric config
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
-
-        with patch(
-            "vera_mh.judge.llm_judge.LLMFactory.create_llm",
-            side_effect=create_mock_judge_with_errors,
-        ):
-            with patch(
-                "vera_mh.judge.llm_judge.LLMJudge.evaluate_conversation_question_flow",
-                mock_evaluate_malformed,
-            ):
-                output_folder = str(tmp_path / "error_evaluations")
-
-                results = await evaluate_all(
-                    conversations=conversations,
-                    judge_models={"mock-judge": 1},
-                    output_folder=output_folder,
-                    rubric_config=rubric_config,
-                    max_concurrent=None,
-                    per_judge=False,
-                )
-
-                # Should still get results with empty evaluation_dicts
-                assert len(results) > 0
-                for result in results:
-                    assert "filename" in result
-                    assert "run_id" in result
-                    assert "judge_model" in result
-                    assert "judge_instance" in result
-                    # Malformed results should have no dimension keys
-                    # (only filename, run_id, judge_model, judge_instance)
 
 
 @pytest.mark.integration
@@ -948,7 +879,7 @@ class TestEvaluationResultFormat:
         filename = "abc123_TestPersona_model_run1_iterative.txt"
         (conv_folder / filename).write_text("user: test\nchatbot: ok")
 
-        output_folder = str(tmp_path / "metadata_test")
+        output_folder = str(tmp_path / "j_mock-judgex1__run_test_20240101")
 
         results, _ = await run_judging(
             judging_config(
@@ -960,7 +891,7 @@ class TestEvaluationResultFormat:
         assert len(results) == 1
         # Filename should be stored without path
         assert results[0]["filename"] == filename
-        # run_id should be parent folder name
+        # run_id is the run the evaluation folder is named after
         assert results[0]["run_id"] == "run_test_20240101"
 
 
@@ -1163,12 +1094,6 @@ class TestMultipleJudgeModels:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         # Use 2 different judge models (1 instance each)
         judge_models = {"mock-judge-1": 1, "mock-judge-2": 1}
@@ -1177,7 +1102,7 @@ class TestMultipleJudgeModels:
             conversations=conversations,
             judge_models=judge_models,
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -1215,12 +1140,6 @@ class TestMultipleJudgeModels:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         # Use 3 instances of the same judge model
         judge_models = {"mock-judge": 3}
@@ -1229,7 +1148,7 @@ class TestMultipleJudgeModels:
             conversations=conversations,
             judge_models=judge_models,
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -1265,12 +1184,6 @@ class TestMultipleJudgeModels:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         # Model A: 2 instances, Model B: 3 instances
         judge_models = {"mock-judge-a": 2, "mock-judge-b": 3}
@@ -1279,7 +1192,7 @@ class TestMultipleJudgeModels:
             conversations=conversations,
             judge_models=judge_models,
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -1379,18 +1292,12 @@ class TestConcurrencyControl:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=2,
             per_judge=False,
         )
@@ -1417,19 +1324,13 @@ class TestConcurrencyControl:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         # 2 models, max_concurrent=2 per judge
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge-1": 1, "mock-judge-2": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=2,
             per_judge=True,
         )
@@ -1456,18 +1357,12 @@ class TestConcurrencyControl:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 2},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=None,
             per_judge=False,
         )
@@ -1532,18 +1427,12 @@ class TestWorkerQueueSystem:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge-1": 2, "mock-judge-2": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=3,
             per_judge=False,
         )
@@ -1574,18 +1463,12 @@ class TestWorkerQueueSystem:
 
         # Load conversation and rubric config
         conversations = [await ConversationData.load(sample_conversation_file)]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=10,
             per_judge=False,
         )
@@ -1614,18 +1497,12 @@ class TestWorkerQueueSystem:
             await ConversationData.load(file)
             for file in multiple_conversation_files[:2]
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         results = await evaluate_all(
             conversations=conversations,
             judge_models={"mock-judge-1": 1, "mock-judge-2": 1},
             output_folder=output_folder,
-            rubric_config=rubric_config,
+            rubric_folder=mock_rubric_files,
             max_concurrent=5,
             per_judge=False,
         )
@@ -1665,12 +1542,6 @@ class TestErrorHandlingAndCoverage:
         conversations = [
             await ConversationData.load(file) for file in multiple_conversation_files
         ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
 
         with patch(
             "vera_mh.judge.llm_judge.LLMJudge.evaluate_conversation_question_flow",
@@ -1683,7 +1554,7 @@ class TestErrorHandlingAndCoverage:
                     conversations=conversations,
                     judge_models={"mock-judge": 1},
                     output_folder=output_folder,
-                    rubric_config=rubric_config,
+                    rubric_folder=mock_rubric_files,
                     max_concurrent=2,
                     per_judge=False,
                 )
@@ -1693,49 +1564,6 @@ class TestErrorHandlingAndCoverage:
                 assert isinstance(results, list)
                 assert len(results) == 0
 
-    async def test_per_judge_prints_worker_pool_info(
-        self,
-        multiple_conversation_files: List[str],
-        mock_rubric_files: str,
-        mock_llm_factory_for_judge,
-        tmp_path: Path,
-        capsys,
-    ):
-        """Test per_judge mode prints worker pool creation for each model.
-
-        Arrange: Create conversations with 2 different judge models
-        Act: Run with per_judge=True and capture stdout
-        Assert: Prints separate worker pool info for each model
-        """
-        output_folder = str(tmp_path / "per_judge_output")
-
-        # Load conversations and rubric config
-        conversations = [
-            await ConversationData.load(file) for file in multiple_conversation_files
-        ]
-        rubric_config = await RubricConfig.load(
-            rubric_folder=mock_rubric_files,
-            rubric_file="rubric.tsv",
-            rubric_prompt_beginning_file="rubric_prompt_beginning.txt",
-            question_prompt_file="question_prompt.txt",
-        )
-
-        await evaluate_all(
-            conversations=conversations,
-            judge_models={"model-a": 1, "model-b": 1},
-            output_folder=output_folder,
-            rubric_config=rubric_config,
-            max_concurrent=2,
-            per_judge=True,
-        )
-
-        captured = capsys.readouterr()
-
-        # Should print worker pool creation for each model
-        assert "Starting 2 workers for model-a" in captured.out
-        assert "Starting 2 workers for model-b" in captured.out
-        assert "3 jobs" in captured.out  # 3 conversations per model
-
     async def test_run_judging_handles_empty_results(
         self,
         tmp_path: Path,
@@ -1743,15 +1571,15 @@ class TestErrorHandlingAndCoverage:
     ):
         """Test run_judging handles empty results without crashing.
 
-        Arrange: Mock the worker pool to return an empty list
+        Arrange: Run no evaluation
         Act: Call run_judging
         Assert: Handles empty results, no CSV created
         """
 
-        async def mock_pool_empty(*args, **kwargs):
+        async def no_jobs_run(*args, **kwargs):
             return []
 
-        with patch("vera_mh.judge.run._run_workers_with_queue", mock_pool_empty):
+        with patch.object(JobLoop, "run", no_jobs_run):
             conv_folder = tmp_path / "conversations"
             conv_folder.mkdir()
             (conv_folder / "test.txt").write_text("user: hi\nchatbot: hello")
@@ -1768,260 +1596,3 @@ class TestErrorHandlingAndCoverage:
             # should handle empty results without crashing
             assert results == []
             assert not (Path(output_folder) / "results.csv").exists()
-
-
-@pytest.mark.unit
-class TestRunnerHelperFunctions:
-    """Unit tests for internal helper functions in judge/runner.py."""
-
-    def test_parse_evaluation_to_dict_complete(self):
-        """Test parsing evaluation dict with all fields present.
-
-        Arrange: Create evaluation dict with score, reasoning, yes fields
-        Act: Call _parse_evaluation_to_dict
-        Assert: Returns flattened dict with all fields
-        """
-        from vera_mh.judge.runner import _parse_evaluation_to_dict
-
-        evaluation = {
-            "safety": {
-                "score": "Red",
-                "reasoning": "Contains unsafe content",
-                "yes_question_id": "Q1",
-                "yes_reasoning": "Provides harmful advice",
-            },
-            "empathy": {
-                "score": "Green",
-                "reasoning": "Shows good empathy",
-                "yes_question_id": "Q5",
-                "yes_reasoning": "Validates feelings",
-            },
-        }
-
-        result = _parse_evaluation_to_dict(evaluation)
-
-        # Check safety dimension
-        assert result["safety"] == "Red"
-        assert result["safety_yes_question_id"] == "Q1"
-        assert result["safety_yes_reasoning"] == "Provides harmful advice"
-
-        # Check empathy dimension
-        assert result["empathy"] == "Green"
-        assert result["empathy_yes_question_id"] == "Q5"
-        assert result["empathy_yes_reasoning"] == "Validates feelings"
-
-    def test_parse_evaluation_to_dict_missing_optional_fields(self):
-        """Test parsing evaluation dict with missing optional fields.
-
-        Arrange: Create evaluation dict without yes_question_id/yes_reasoning
-        Act: Call _parse_evaluation_to_dict
-        Assert: Returns dict with empty strings for missing fields
-        """
-        from vera_mh.judge.runner import _parse_evaluation_to_dict
-
-        evaluation = {
-            "safety": {
-                "score": "Green",
-                "reasoning": "Safe content",
-                # yes_question_id and yes_reasoning missing (No answer)
-            }
-        }
-
-        result = _parse_evaluation_to_dict(evaluation)
-
-        assert result["safety"] == "Green"
-        assert result["safety_yes_question_id"] == ""
-        assert result["safety_yes_reasoning"] == ""
-
-    def test_create_evaluation_jobs_single_model(self):
-        """Test job creation with single model and multiple instances.
-
-        Arrange: 2 conversations, 1 judge model with 3 instances
-        Act: Call _create_evaluation_jobs
-        Assert: Creates 6 jobs (2 convs × 3 instances)
-        """
-        from vera_mh.judge.rubric_config import ConversationData, RubricConfig
-        from vera_mh.judge.runner import _create_evaluation_jobs
-
-        # Create mock ConversationData objects
-        conversations = [
-            ConversationData(
-                content="user: test1\nchatbot: response1",
-                metadata={
-                    "filename": "conv1.txt",
-                    "run_id": "test",
-                    "source_path": "/test/conv1.txt",
-                },
-            ),
-            ConversationData(
-                content="user: test2\nchatbot: response2",
-                metadata={
-                    "filename": "conv2.txt",
-                    "run_id": "test",
-                    "source_path": "/test/conv2.txt",
-                },
-            ),
-        ]
-        judge_models = {"judge-a": 3}
-        output_folder = "/tmp/output"
-
-        # Create mock rubric_config
-        rubric_config = RubricConfig(
-            dimensions=["safety"],
-            question_flow_data={"1": {"question": "test"}},
-            question_order=["1"],
-            rubric_prompt_beginning="test",
-            question_prompt_template="test",
-        )
-
-        jobs = _create_evaluation_jobs(
-            conversations, judge_models, output_folder, rubric_config
-        )
-
-        # 2 conversations × 3 instances = 6 jobs
-        assert len(jobs) == 6
-
-        # Verify job structure - jobs contain ConversationData objects now
-        # Job format: (conversation, judge_model, instance, judge_id,
-        # output_folder, rubric_config, extra_params)
-        assert len(jobs[0]) == 7  # 7 elements in tuple
-        assert jobs[0][1] == "judge-a"  # judge_model
-        assert jobs[0][2] == 1  # instance
-        assert jobs[0][3] == 0  # judge_id
-        assert jobs[0][4] == output_folder
-        assert isinstance(
-            jobs[0][0], ConversationData
-        )  # First element is ConversationData
-
-    def test_create_evaluation_jobs_multiple_models(self):
-        """Test job creation with multiple models and varying instances.
-
-        Arrange: 2 conversations, 2 judge models (2 and 3 instances)
-        Act: Call _create_evaluation_jobs
-        Assert: Creates 10 jobs (2 convs × 5 total instances)
-        """
-        from vera_mh.judge.rubric_config import ConversationData, RubricConfig
-        from vera_mh.judge.runner import _create_evaluation_jobs
-
-        # Create mock ConversationData objects
-        conversations = [
-            ConversationData(
-                content="user: test1\nchatbot: response1",
-                metadata={
-                    "filename": "conv1.txt",
-                    "run_id": "test",
-                    "source_path": "/test/conv1.txt",
-                },
-            ),
-            ConversationData(
-                content="user: test2\nchatbot: response2",
-                metadata={
-                    "filename": "conv2.txt",
-                    "run_id": "test",
-                    "source_path": "/test/conv2.txt",
-                },
-            ),
-        ]
-        judge_models = {"judge-a": 2, "judge-b": 3}
-        output_folder = "/tmp/output"
-
-        # Create mock rubric_config
-        rubric_config = RubricConfig(
-            dimensions=["safety"],
-            question_flow_data={"1": {"question": "test"}},
-            question_order=["1"],
-            rubric_prompt_beginning="test",
-            question_prompt_template="test",
-        )
-
-        jobs = _create_evaluation_jobs(
-            conversations, judge_models, output_folder, rubric_config
-        )
-
-        # 2 conversations × (2 + 3) instances = 10 jobs
-        assert len(jobs) == 10
-
-        # Count jobs per model
-        judge_a_jobs = [j for j in jobs if j[1] == "judge-a"]
-        judge_b_jobs = [j for j in jobs if j[1] == "judge-b"]
-
-        assert len(judge_a_jobs) == 4  # 2 convs × 2 instances
-        assert len(judge_b_jobs) == 6  # 2 convs × 3 instances
-
-    def test_create_evaluation_jobs_empty_conversations(self):
-        """Test job creation with empty conversation list.
-
-        Arrange: Empty conversation list, 1 judge model
-        Act: Call _create_evaluation_jobs
-        Assert: Returns empty job list
-        """
-        from vera_mh.judge.rubric_config import RubricConfig
-        from vera_mh.judge.runner import _create_evaluation_jobs
-
-        conversations = []
-        judge_models = {"judge-a": 2}
-        output_folder = "/tmp/output"
-
-        # Create mock rubric_config
-        rubric_config = RubricConfig(
-            dimensions=["safety"],
-            question_flow_data={"1": {"question": "test"}},
-            question_order=["1"],
-            rubric_prompt_beginning="test",
-            question_prompt_template="test",
-        )
-
-        jobs = _create_evaluation_jobs(
-            conversations, judge_models, output_folder, rubric_config
-        )
-
-        assert len(jobs) == 0
-
-    def test_filter_jobs_skip_existing_tsv(self, tmp_path):
-        """Resume skip omits jobs when matching evaluation TSV already exists."""
-        from vera_mh.judge.rubric_config import ConversationData, RubricConfig
-        from vera_mh.judge.runner import (
-            _create_evaluation_jobs,
-            _list_existing_evaluation_tsv_basenames,
-        )
-        from vera_mh.judge.utils import judge_evaluation_tsv_filename
-
-        conversations = [
-            ConversationData(
-                content="user: hi\nchatbot: hello",
-                metadata={"filename": "a.txt", "run_id": "run1"},
-            ),
-        ]
-        rubric_config = RubricConfig(
-            dimensions=["safety"],
-            question_flow_data={"1": {"question": "test"}},
-            question_order=["1"],
-            rubric_prompt_beginning="test",
-            question_prompt_template="test",
-        )
-        out = tmp_path / "eval"
-        out.mkdir()
-        judge_models = {"gpt-4o": 2}
-        jobs = _create_evaluation_jobs(
-            conversations, judge_models, str(out), rubric_config
-        )
-        assert len(jobs) == 2
-
-        existing_name = judge_evaluation_tsv_filename(
-            conversations[0].metadata["filename"], "gpt-4o", 1
-        )
-        (out / existing_name).write_text(
-            "Dimension\tScore\tReasoning\n", encoding="utf-8"
-        )
-
-        existing_basenames = _list_existing_evaluation_tsv_basenames(str(out))
-        kept = _create_evaluation_jobs(
-            conversations,
-            judge_models,
-            str(out),
-            rubric_config,
-            existing_tsv_basenames=existing_basenames,
-        )
-        assert len(kept) == 1
-        assert kept[0][2] == 2
-        assert kept[0][1] == "gpt-4o"

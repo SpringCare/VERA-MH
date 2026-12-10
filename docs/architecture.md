@@ -131,7 +131,7 @@ README](../src/vera_mh/generate/README.md) covers execution, output, and resume.
 | Subcommand | Delegates to | Purpose |
 |------------|--------------|---------|
 | `vera generate` | `generate.run_generation` | Simulate conversations → `<target>/c_<chatbot>/u_*/conversations/` |
-| `vera judge` | `judge.runner` | Evaluate transcripts → `<target>/c_<chatbot>/u_*/evaluations/j_*` |
+| `vera judge` | `judge.run` | Evaluate transcripts → `<target>/c_<chatbot>/u_*/evaluations/j_*` |
 | `vera score` | `score.run_scoring` | Aggregate `results.csv` → scores and visualizations |
 | `vera pool` | `score.pool` | Concatenate multiple evaluation folders into one pooled result → `<target>/c_<chatbot>/pooled/u_<a>+<b>_*` |
 | `vera pipeline` | orchestration layer | Full workflow for one chatbot; passes paths between steps and pools the per-user-model evaluations |
@@ -293,13 +293,13 @@ orthogonal.
 
 ## Package responsibilities
 
-The Python packages live in one package, `src/vera_mh/`; import them as `vera_mh.judge`, `vera_mh.utils`, and so on. Package paths in the docs (`judge/runner.py`) are relative to `src/vera_mh/`. `uv sync` installs the `vera` command, which runs `src/vera_mh/cli.py`.
+The Python packages live in one package, `src/vera_mh/`; import them as `vera_mh.judge`, `vera_mh.utils`, and so on. Package paths in the docs (`judge/run.py`) are relative to `src/vera_mh/`. `uv sync` installs the `vera` command, which runs `src/vera_mh/cli.py`.
 
 | Package / path | Owns | Key modules |
 |----------------|------|-------------|
 | `vera_cli/` | One cohesive adapter per command plus shared config/target helpers | `generate.py`, `judge.py`, `config.py`, `targets.py` |
 | `generate/` | Simulation, turns, batch runner (pure core; handler owns I/O) | `conversation_simulator.py`, `runner.py` |
-| `judge/` | Rubric navigation, LLM judge, improvement reporting (pure core; handler owns I/O) | `question_navigator.py`, `llm_judge.py`, `scripts/summarize_results.py` |
+| `judge/` | Rubric navigation, LLM judge, improvement reporting (pure core; handler owns I/O) | `run.py`, `evaluation.py`, `llm_judge.py`, `question_navigator.py`, `scripts/summarize_results.py`; how they fit: [judge/README.md](../src/vera_mh/judge/README.md) |
 | `score/` | Aggregation, visualization, pooling, chatbot comparison — split out of `judge/` | `run.py`, `aggregate.py`, `viz.py`, `pool.py`, `compare.py`, `utils.py` |
 | `workers/` | Shared queue protocol, worker pool, job dispatch | `queue.py`, `job_context.py` |
 | `llm_clients/` | Provider plugin registry; providers self-register, factory resolves by prefix | `llm_interface.py`, `llm_factory.py` |
