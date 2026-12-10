@@ -167,6 +167,18 @@ class TestRubricValidation:
 
         assert config.question_order == ["1", "2"]
 
+    async def test_not_relevant_end_loads(self, tmp_path):
+        """NOT_RELEVANT>>END stops the walk; it is not a jump to a question
+        called END, and unlike END it may sit in the last dimension."""
+        config = await load_inline_rubric(
+            tmp_path,
+            "1\tA\t\t\tQ1?\t\tNext\t2\n"
+            "2\tB\t\t\tIn scope?\t\tYes\t\n"
+            "\t\t\t\t\t\tOut of Scope\tNOT_RELEVANT>>END\n",
+        )
+
+        assert config.question_order == ["1", "2"]
+
     async def test_route_back_to_an_earlier_dimension_is_rejected(self, tmp_path):
         """The walk asks the dimensions in order, so it never goes back.
 

@@ -46,7 +46,8 @@ class QuestionNavigator:
             Tuple of (next_question_id, goto_value):
             - next_question_id: ID of the next question to ask, or None if end of flow
             - goto_value: The GOTO value from the answer
-                ("END", "ASSIGN_END", question ID, or None)
+                ("END", "ASSIGN_END", "NOT_RELEVANT>>END", "NOT_RELEVANT>>{ID}",
+                question ID, or None)
         """
         if current_question_id not in self.question_flow_data:
             return None, None
@@ -85,6 +86,10 @@ class QuestionNavigator:
                             "ASSIGN_END",
                         ] and not goto_value.startswith("NOT_RELEVANT>>"):
                             next_question_id = goto_value
+                        elif goto_value == "NOT_RELEVANT>>END":
+                            # Stops the walk: this dimension and the ones not
+                            # yet asked are Not Relevant (handled by caller).
+                            next_question_id = None
                         elif goto_value.startswith("NOT_RELEVANT>>"):
                             # Extract the question ID after NOT_RELEVANT>>
                             next_question_id = goto_value.split(">>")[1]
