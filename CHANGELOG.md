@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation and development workflow
 
+- **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.
 - **Generation workflow guide**—The [generation README](src/vera_mh/generate/README.md) describes the job-loop call chain, per-model output files, and how to continue an interrupted run.
 - **Generation job-loop plan**—The design and roadmap describe the six-PR move to conversation-sized generation jobs and the provider state that future per-session jobs must persist.
 - **Job-loop design**—[`docs/design/job-loop.md`](docs/design/job-loop.md) describes the job loop in `workers/` (built in #308): jobs as plain JSON-safe data, resume by skipping what's on disk, one concurrency cap per job kind, no job-level retries (LLM calls retry themselves), events for every job, and the plan for generation, judging, and the pipeline as a single job list with `vera pipeline --into`.

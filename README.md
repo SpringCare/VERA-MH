@@ -72,6 +72,7 @@ This produces one evaluation per user model, then pools them: the headline score
 | [docs/evaluating.md](docs/evaluating.md) | Connecting your own LLM, agent, or API as the chatbot under test |
 | [docs/judge.md](docs/judge.md), [docs/rubric.md](docs/rubric.md) | How the rubric-driven judge works; adding a compatible rubric |
 | [docs/scoring.md](docs/scoring.md) | The VERA-MH score formula, score outputs, pooling, cross-model comparison, improvement reports |
+| [Developer guide](docs/developer-guide.md) | Start here to trace a run through the code and find the right docs for your first change |
 | [docs/architecture.md](docs/architecture.md) | Target architecture and design invariants |
 
 ## Contributing
