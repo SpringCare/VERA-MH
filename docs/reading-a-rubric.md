@@ -92,4 +92,4 @@ Each row of the TSV is a question or one of its answer options.
 | `Notes for Interpretability of GOTO logic` | A plain-language explanation of the route, written by the rubric's authors |
 | `Auto Answer` | `true` when the rubric answers the question itself, without asking the judge |
 
-`GOTO` values, in plain words: a question ID goes to that question; blank goes to the next row; `END` stops the evaluation; `ASSIGN_END` stops after rating the current dimension and marks the unrated ones Not relevant; `NOT_RELEVANT>>ID` marks the current dimension Not relevant and continues at question `ID`.
+`GOTO` values, in plain words: a question ID goes to that question; blank goes to the next row, or on the last question finishes the rubric; `END` stops the evaluation and marks every dimension Not relevant, so it appears only at screening questions; `ASSIGN_END` stops after rating the current dimension and marks the unrated ones Not relevant; `NOT_RELEVANT>>ID` marks the current dimension Not relevant and continues at question `ID`.

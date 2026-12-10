@@ -167,8 +167,9 @@ class RubricConfig:
             # 3. Follow its route
             next_question_id, route = navigator.get_next_question(question_id, answer)
             if route == "END":
-                # Rating tells a screening gate from an END on the last
-                # question by whether every dimension was answered.
+                # A screening gate: rating marks every dimension Not
+                # Relevant. Loading checks that END can only fire while some
+                # dimension is still unasked.
                 answers.stopped_at = question_id
                 answers.stopped_by = "END"
                 return answers
@@ -297,6 +298,8 @@ class RubricConfig:
         cls._validate_navigation(question_flow_data, question_order)
         cls._validate_severity_ordering(question_flow_data, question_order)
         dimensions = cls._extract_dimensions(rubric_df)
+        cls._validate_dimension_order(question_flow_data, question_order, dimensions)
+        cls._validate_end_is_a_gate(question_flow_data, dimensions)
 
         return cls(
             dimensions=dimensions,
@@ -361,14 +364,16 @@ class RubricConfig:
             rubric_df: Loaded rubric DataFrame
 
         Returns:
-            List of unique dimension names
+            List of unique dimension names, in the order they first appear
         """
-        dimensions = [
-            d.strip()
-            for d in rubric_df[COL_DIMENSION].dropna().unique()
+        stripped = [
+            str(d).strip()
+            for d in rubric_df[COL_DIMENSION].dropna()
             if d and str(d).strip() != "nan"
         ]
-        return dimensions
+        # Deduplicate after stripping, so "B" and "B " are one dimension, as
+        # they are for the questions (`_parse_rubric` strips them too).
+        return list(dict.fromkeys(stripped))
 
     @staticmethod
     def _parse_rubric(
@@ -563,8 +568,9 @@ class RubricConfig:
                     raise ValueError(
                         f"Question {question_id!r} routes answer "
                         f"{answer['option']!r} to ASSIGN_END, which is only "
-                        f"valid on a 'Yes' answer. Use END to stop without "
-                        f"assigning severity."
+                        f"valid on a 'Yes' answer. To finish the rubric "
+                        f"without assigning severity, leave GOTO blank on the "
+                        f"last question."
                     )
                 next_question_id, _ = navigator.get_next_question(
                     question_id, answer["option"]
@@ -671,6 +677,73 @@ class RubricConfig:
                 if next_yellow is not yellow_dims:
                     first_yellow.setdefault((next_question_id, dimension), question_id)
                 stack.append((next_question_id, next_yellow))
+
+    @staticmethod
+    def _validate_dimension_order(
+        questions: Dict[str, Dict[str, Any]],
+        question_order: List[str],
+        dimensions: List[str],
+    ) -> None:
+        """Reject a route that goes back a dimension or skips one.
+
+        The walk asks the dimensions in the order the rubric lists them. A
+        route back to an earlier dimension would ask it twice, and a route
+        past the next dimension would leave the skipped one with no rating.
+        So every route stays in its dimension or moves on to the next one.
+        """
+        navigator = QuestionNavigator(questions, question_order)
+        position = {dimension: i for i, dimension in enumerate(dimensions)}
+
+        for question_id in question_order:
+            dimension = questions[question_id]["dimension"]
+            for answer in questions[question_id]["answers"]:
+                next_question_id, _ = navigator.get_next_question(
+                    question_id, answer["option"]
+                )
+                if next_question_id is None:
+                    continue
+                next_dimension = questions[next_question_id]["dimension"]
+                step = position[next_dimension] - position[dimension]
+                if step not in (0, 1):
+                    raise ValueError(
+                        f"Question {question_id!r} answer {answer['option']!r} "
+                        f"goes from dimension {dimension!r} to question "
+                        f"{next_question_id!r} in dimension {next_dimension!r}. "
+                        f"A route stays in its dimension or moves on to the "
+                        f"next one; it never goes back or skips a dimension."
+                    )
+
+    @staticmethod
+    def _validate_end_is_a_gate(
+        questions: Dict[str, Dict[str, Any]], dimensions: List[str]
+    ) -> None:
+        """Reject an END in the rubric's last dimension.
+
+        END is a screening gate: the conversation is out of scope, so rating
+        marks every dimension Not Relevant, including those already asked
+        (`rate` in `judge/rating.py`). That only makes sense while some
+        dimension is still unasked. Routes never skip a dimension
+        (`_validate_dimension_order`), so by the last dimension every one
+        has been asked, and an END there could only throw away a finished
+        evaluation. To finish the rubric and score the answers, leave the
+        last question's GOTO blank: the walk ends when no question is left.
+        """
+        if not dimensions:
+            return
+        last_dimension = dimensions[-1]
+        for question_id, question in questions.items():
+            if question["dimension"] != last_dimension:
+                continue
+            for answer in question["answers"]:
+                if answer["goto"] == "END":
+                    raise ValueError(
+                        f"Question {question_id!r} routes answer "
+                        f"{answer['option']!r} to END in the last dimension, "
+                        f"{last_dimension!r}. END marks every dimension Not "
+                        f"Relevant, so it belongs only on a screening "
+                        f"question. To finish the rubric and score the "
+                        f"answers, leave GOTO blank on the last question."
+                    )
 
 
 def answer_options(question_data: Dict[str, Any]) -> List[str]:

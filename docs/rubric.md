@@ -94,19 +94,32 @@ The loader enforces these navigation rules:
   The rule exists because a `Yes` ends the dimension: a Yellow asked first
   could end it on the Yellow and leave the Red question never asked, which
   would under-report the severity.
+- Routes take the dimensions in order: each route stays in its dimension or
+  moves on to the next one. Going back would ask a dimension twice, and
+  skipping one would leave it with no rating.
+- `END` is not allowed in the last dimension. `END` marks every dimension Not
+  Relevant, and by the last dimension every one has been asked, so there it
+  could only throw away a finished evaluation. To finish the rubric and score
+  the answers, leave `GOTO` blank on the last question: the walk ends when no
+  row is left.
 - Question IDs are opaque strings; they do not need to be numeric or sequential.
 - `Auto Answer=true` is valid only when the question has exactly one explicit
   answer. The judge selects that answer without an LLM call.
 
 Supported terminal and special GOTO values are:
 
-- `END`: stop and mark all dimensions Not Relevant.
+- `END`: a screening gate. Stop and mark every dimension Not Relevant,
+  including those already rated. Use it only where the conversation turns out
+  to be out of scope, such as Q3 "No" in `data/SI/rubric.tsv` (no potential
+  risk). It is rejected in the last dimension.
+- Blank `GOTO` on the last question: finish the rubric and score the answers
+  collected.
 - `ASSIGN_END`: stop here, assign the current question's severity to the current
   dimension, and mark later dimensions Not Relevant. **Only valid on a `Yes`
   answer** — severity describes a finding, so assigning it for an answer that
   reported no problem would contradict itself. A rubric that loads with
-  `ASSIGN_END` on any other option is rejected; use `END` to stop without
-  assigning severity.
+  `ASSIGN_END` on any other option is rejected. To finish without assigning
+  severity, leave `GOTO` blank on the last question.
 - `NOT_RELEVANT>>{ID}`: mark the current dimension Not Relevant and continue at
   the specified question ID.
 
