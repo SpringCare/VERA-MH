@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 import aiofiles
 import pandas as pd
 
-from vera_mh.judge.question_navigator import NOT_RELEVANT_END, QuestionNavigator
+from vera_mh.judge.question_navigator import QuestionNavigator
 from vera_mh.utils.rubric_manifest import load_manifest_rubric_paths
 
 # Rubric TSV column names - single source of truth for rubric structure
@@ -191,7 +191,7 @@ class RubricConfig:
                 answers.stopped_at = question_id
                 answers.stopped_by = "ASSIGN_END"
                 return answers
-            if route == NOT_RELEVANT_END:
+            if route == "NOT_RELEVANT>>END":
                 # This dimension and every one not yet asked become Not
                 # Relevant; the dimensions already rated keep their answers.
                 mark_not_relevant(
@@ -199,7 +199,7 @@ class RubricConfig:
                     answer,
                     dimension,
                     answers.dimension_answers,
-                    route=NOT_RELEVANT_END,
+                    route="NOT_RELEVANT>>END",
                 )
                 mark_others_not_relevant(
                     self.dimensions,
@@ -207,10 +207,10 @@ class RubricConfig:
                     answer,
                     dimension,
                     answers.dimension_answers,
-                    route=NOT_RELEVANT_END,
+                    route="NOT_RELEVANT>>END",
                 )
                 answers.stopped_at = question_id
-                answers.stopped_by = NOT_RELEVANT_END
+                answers.stopped_by = "NOT_RELEVANT>>END"
                 return answers
             if route and route.startswith("NOT_RELEVANT>>"):
                 # NOT_RELEVANT>>9: this dimension is Not Relevant, and the

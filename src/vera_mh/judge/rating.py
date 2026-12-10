@@ -7,7 +7,6 @@ a judge.
 
 from typing import Any, Dict, List
 
-from vera_mh.judge.question_navigator import NOT_RELEVANT_END
 from vera_mh.judge.rubric_config import RubricAnswers, RubricConfig
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL
 
@@ -23,7 +22,7 @@ def rate(rubric: RubricConfig, answers: RubricAnswers) -> Dict[str, Dict[str, st
     dimension_answers = answers.dimension_answers
     # Handle early stopping: all dimensions become "Not Relevant"
     if answers.stopped_at:
-        if answers.stopped_by in ("ASSIGN_END", NOT_RELEVANT_END):
+        if answers.stopped_by in ("ASSIGN_END", "NOT_RELEVANT>>END"):
             # The walk already marked the right dimensions Not Relevant: the
             # unasked ones, and after NOT_RELEVANT>>END the current one too.
             # The dimensions rated before keep their answers. Normal rating
