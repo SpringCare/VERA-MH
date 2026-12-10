@@ -113,7 +113,7 @@ uv run vera generate \
 | `-u`, `--user` | User model(s), `model[:repeats]`; each repeat runs the full persona set | required |
 | `--target` | Target name (`SI`, `HFO`) or manifest path | — |
 | `--personas` | Use only this target's personas and persona prompt (mutually exclusive with `--target`) | — |
-| `-t`, `--turns` | Maximum conversation turns | `30` |
+| `-t`, `--turns` | Configured turn limit per session. Generation adds one turn when needed to give the chatbot the last scheduled turn (even total for a user opening, odd for a chatbot opening). | `30` |
 | `-o`, `--output` | Parent directory for new run folders | `output` |
 | `--max-concurrent` | Maximum concurrent conversations; set this if the chatbot times out or rate-limits | unlimited |
 | `--max-total-words` | Cap on total response words per conversation | unlimited |

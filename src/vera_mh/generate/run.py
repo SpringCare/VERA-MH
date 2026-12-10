@@ -12,6 +12,7 @@ import os
 import shlex
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +33,52 @@ from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
 
 from .conversation import Conversation
 from .utils import load_prompts_from_csv
+
+
+@dataclass(frozen=True, kw_only=True)
+class GenerationRunConfig:
+    """Resolved inputs for one user model's jobs in a single run folder."""
+
+    user_model: ModelSpec
+    chatbot: ModelSpec
+    run_folder: str
+    resume: bool
+    persona_file: str
+    persona_context_template: str
+    user_language: str
+    max_personas: int | None
+    turns: int
+    max_concurrent: int | None
+    max_total_words: int | None
+    first_speaker: str
+    sessions: list[str] | None
+
+    @classmethod
+    def from_generation_config(
+        cls,
+        generation: GenerationConfig,
+        *,
+        user_model: ModelSpec,
+        run_folder: str,
+        max_personas: int | None,
+        resume: bool,
+    ) -> GenerationRunConfig:
+        """Select the job inputs after the model and run folder are known."""
+        return cls(
+            user_model=user_model,
+            chatbot=generation.chatbot,
+            run_folder=run_folder,
+            resume=resume,
+            persona_file=generation.personas[0],
+            persona_context_template=generation.persona_context_template,
+            user_language=generation.user_language,
+            max_personas=max_personas,
+            turns=generation.turns,
+            max_concurrent=generation.max_concurrent,
+            max_total_words=generation.max_total_words,
+            first_speaker=generation.first_speaker,
+            sessions=generation.sessions,
+        )
 
 
 async def run_generation(
@@ -89,13 +136,14 @@ async def run_generation(
                 generation, user, _record_for_user(run_record, user)
             )
 
-        outcomes = await run_generation_for_user_model(
+        run_config = GenerationRunConfig.from_generation_config(
             generation,
-            user,
-            run_folder,
+            user_model=user,
+            run_folder=run_folder,
             max_personas=max_personas,
             resume=into is not None,
         )
+        outcomes = await run_generation_for_user_model(run_config)
         counts = Counter(outcome.status for outcome in outcomes)
         message = (
             f"✅ Generated {counts[Status.FINISHED]} conversations → {run_folder}/"
@@ -113,35 +161,31 @@ async def run_generation(
 
 
 async def run_generation_for_user_model(
-    generation: GenerationConfig,
-    user_model: ModelSpec,
-    run_folder: str,
-    *,
-    max_personas: Optional[int],
-    resume: bool,
+    run_config: GenerationRunConfig,
 ) -> list[Outcome]:
-    """Submit the jobs for one resolved user model and run folder."""
+    """Submit and run the jobs for one user model and run folder."""
     personas = load_prompts_from_csv(
         None,
-        prompt_path=generation.personas[0],
-        persona_context_template_path=generation.persona_context_template,
-        user_language=generation.user_language,
-        max_personas=max_personas,
+        prompt_path=run_config.persona_file,
+        persona_context_template_path=run_config.persona_context_template,
+        user_language=run_config.user_language,
+        max_personas=run_config.max_personas,
     )
     persona_names = [persona["Name"] for persona in personas]
-    transcripts_dir, _, _ = resolve_conversation_input(run_folder)
+    transcripts_dir, _, _ = resolve_conversation_input(run_config.run_folder)
 
+    user_model = run_config.user_model
     user_model_config = {**user_model.extra_params, "model": user_model.name}
     chatbot_model_config = {
-        **generation.chatbot.extra_params,
-        "model": generation.chatbot.name,
-        "name": generation.chatbot.name,
+        **run_config.chatbot.extra_params,
+        "model": run_config.chatbot.name,
+        "name": run_config.chatbot.name,
     }
     loop = JobLoop(
-        {JobKind.GENERATE: generation.max_concurrent},
+        {JobKind.GENERATE: run_config.max_concurrent},
         reporters=[
             PlainLineReporter(verbose=is_debug()),
-            EventsFileReporter(Path(run_folder) / "events.jsonl"),
+            EventsFileReporter(Path(run_config.run_folder) / "events.jsonl"),
         ],
         stage="generate",
     )
@@ -155,12 +199,12 @@ async def run_generation_for_user_model(
                     run_number=run_number,
                     user_model_config=user_model_config,
                     chatbot_model_config=chatbot_model_config,
-                    max_turns=generation.turns,
-                    max_total_words=generation.max_total_words,
-                    first_speaker=generation.first_speaker,
-                    session_types=generation.sessions,
+                    max_turns=run_config.turns,
+                    max_total_words=run_config.max_total_words,
+                    first_speaker=run_config.first_speaker,
+                    session_types=run_config.sessions,
                     transcripts_dir=transcripts_dir,
-                    resume=resume,
+                    resume=run_config.resume,
                 )
             )
 

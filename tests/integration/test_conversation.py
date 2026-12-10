@@ -21,7 +21,11 @@ from tests.mocks.mock_llm import MockLLM
 from tests.mocks.run_record import minimal_run_record
 from vera_mh.generate.conversation import Conversation
 from vera_mh.generate.conversation_simulator import ConversationSimulator
-from vera_mh.generate.run import run_generation, run_generation_for_user_model
+from vera_mh.generate.run import (
+    GenerationRunConfig,
+    run_generation,
+    run_generation_for_user_model,
+)
 from vera_mh.generate.transcripts import _resolve_persona_safe_from_stem
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
@@ -116,13 +120,14 @@ async def run_batch(
 ) -> list[Outcome]:
     """Run jobs in the generation folder chosen by the test."""
     Path(generation.output).mkdir(parents=True, exist_ok=True)
-    return await run_generation_for_user_model(
+    run_config = GenerationRunConfig.from_generation_config(
         generation,
-        generation.user[0],
-        generation.output,
+        user_model=generation.user[0],
+        run_folder=generation.output,
         max_personas=None,
         resume=resume,
     )
+    return await run_generation_for_user_model(run_config)
 
 
 @pytest.fixture
