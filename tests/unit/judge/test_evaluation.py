@@ -3,6 +3,7 @@ evaluations `run_judging` makes."""
 
 import dataclasses
 import json
+import shlex
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -166,6 +167,25 @@ class TestRunJudgingEvaluations:
             ("b.txt", "gpt-5.4", 2),
         ]
         assert all(job.extra_params == params for job in submitted)
+
+    async def test_retry_command_quotes_the_evaluation_folder(
+        self, tmp_path, fixtures_dir, capsys
+    ):
+        eval_dir = tmp_path / "judge's results"
+        config = _judging_config(
+            fixtures_dir,
+            _conversation_folder(tmp_path, ["a.txt"]),
+            tmp_path / "unused",
+            judge_models={"mock-judge": 1},
+        )
+
+        with patch.object(Evaluation, "run", side_effect=RuntimeError("judge failed")):
+            await run_judging(config, into=str(eval_dir))
+
+        retry = next(
+            line for line in capsys.readouterr().out.splitlines() if "`--into " in line
+        )
+        assert shlex.split(retry.split("`")[1]) == ["--into", str(eval_dir)]
 
     async def test_a_continued_run_rebuilds_results_from_every_tsv(
         self, tmp_path, fixtures_dir

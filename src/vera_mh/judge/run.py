@@ -14,6 +14,7 @@ conventions out of the domain.
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -185,7 +186,7 @@ def _print_summary(outcomes: List[Outcome], output_folder: str) -> None:
     if count[Status.FAILED]:
         print(
             f"  ({count[Status.FAILED]} failed: rerun with "
-            f"`--into {output_folder}` to judge just those)"
+            f"`--into {shlex.quote(output_folder)}` to judge just those)"
         )
 
 
