@@ -24,13 +24,7 @@ from vera_mh.workers.job import Job
 from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
-from .transcripts import (
-    ResumeState,
-    build_resume_state,
-    has_existing_transcript,
-    saved_transcripts_for,
-    session_transcript_exists,
-)
+from .transcripts import SavedRun, saved_run
 
 
 @dataclass(kw_only=True)
@@ -89,20 +83,7 @@ class Conversation:
         # A new run never reuses transcripts. Only --into resumes.
         if not self.resume:
             return False
-
-        persona_safe = persona_token_for_transcript_stem(self.persona_name)
-        existing = saved_transcripts_for(
-            self.transcripts_dir,
-            self._normalized_persona_names(),
-            persona_safe=persona_safe,
-            run_number=self.run_number,
-        )
-        return has_existing_transcript(
-            self.session_types,
-            persona_safe,
-            self.run_number,
-            state=build_resume_state(existing),
-        )
+        return self._saved_run().is_complete(self.session_types)
 
     def follow_ups(self) -> list[Job]:
         """Standalone generation schedules no follow-up jobs."""
@@ -151,34 +132,17 @@ class Conversation:
             multi_session = session_count > 1
 
             # Recheck disk before resuming the individual sessions of this job.
-            resume_sessions = self.resume and multi_session
-            persona_safe = persona_token_for_transcript_stem(persona_name)
-            normalized_persona_names = (
-                self._normalized_persona_names() if resume_sessions else set()
-            )
-            existing = (
-                saved_transcripts_for(
-                    transcripts_dir,
-                    normalized_persona_names,
-                    persona_safe=persona_safe,
-                    run_number=run_number,
-                )
-                if resume_sessions
-                else []
-            )
-            resume_state = build_resume_state(existing)
+            saved = self._saved_run() if self.resume and multi_session else None
 
             # Reuse the simulator and its clients across the prepared sessions.
             simulator = ConversationSimulator(user_llm, chatbot_llm)
 
             for session_index, session_type in enumerate(prepared_sessions, 1):
-                if resume_sessions and self._skip_saved_session(
-                    session_index,
-                    session_type,
-                    session_count,
-                    persona_safe=persona_safe,
-                    resume_state=resume_state,
-                ):
+                if saved is not None and saved.has_session(session_index, session_type):
+                    print(
+                        f"  Skipping session {session_index}/{session_count} "
+                        f"({session_type}): transcript already exists"
+                    )
                     continue
 
                 progress = (
@@ -231,34 +195,6 @@ class Conversation:
                         await llm.cleanup()
                     except Exception as e:
                         print(f"Warning: Failed to cleanup LLM: {e}")
-
-    def _skip_saved_session(
-        self,
-        session_index: int,
-        session_type: str,
-        session_count: int,
-        *,
-        persona_safe: str,
-        resume_state: ResumeState,
-    ) -> bool:
-        """Print a skip message and return True if a saved transcript exists.
-
-        Return False when the session needs to run.
-        """
-        if not session_transcript_exists(
-            persona_safe,
-            self.run_number,
-            session_index,
-            session_type,
-            state=resume_state,
-        ):
-            return False
-
-        print(
-            f"  Skipping session {session_index}/{session_count} "
-            f"({session_type}): transcript already exists"
-        )
-        return True
 
     async def _run_session(
         self,
@@ -320,9 +256,18 @@ class Conversation:
         output_filename = f"{session_stem}.txt"
         simulator.save_conversation(output_filename, self.transcripts_dir)
 
-    def _normalized_persona_names(self) -> set[str]:
-        """Use the full persona set to resolve shared filename prefixes."""
-        return {persona_token_for_transcript_stem(name) for name in self.persona_names}
+    def _saved_run(self) -> SavedRun:
+        """Read which of this conversation's transcripts are already saved.
+
+        Filenames are matched against every selected persona, so a persona
+        whose name starts with another's (Ann, Ann_Marie) isn't mistaken for it.
+        """
+        return saved_run(
+            self.transcripts_dir,
+            {persona_token_for_transcript_stem(name) for name in self.persona_names},
+            persona_safe=persona_token_for_transcript_stem(self.persona_name),
+            run_number=self.run_number,
+        )
 
     def _create_chatbot(self) -> LLMInterface:
         """Pass provider options separately from the explicit client fields."""

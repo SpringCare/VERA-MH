@@ -45,7 +45,7 @@ loop design](../../../docs/design/job-loop.md#decisions-from-review).
 | [`GenerationRunConfig`](run.py) | The internal inputs for one folder, including the selected user model, the chatbot, the persona file, and whether to resume. The saved `config.json` uses the command's config schema. |
 | [`Conversation`](conversation.py) | A job for one persona and repeat, with the settings needed to run all its sessions. |
 | [`ConversationTurn`](conversation_turn.py) | One speaker's input and response, plus logging and termination data. |
-| [`SavedTranscript` and `ResumeState`](transcripts.py) | The persona, repeat, and session parsed from a filename, and the saved runs and sessions used for resume checks. |
+| [`SavedTranscript` and `SavedRun`](transcripts.py) | The persona, repeat, and session parsed from a filename, and what is saved for one persona and repeat: a legacy whole-conversation transcript and the saved sessions, used for resume checks. |
 
 ### Example with two user models
 

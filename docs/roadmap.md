@@ -55,7 +55,7 @@ Smaller items that belong to no phase are in the [Backlog](#backlog).
 
 ### Generation on the job loop
 
-Nine PRs stack in order from `release/2.1`. One generation job covers one persona and run number, with all sessions run in order on one chatbot client. See [job-loop decision 1](design/job-loop.md#decisions-from-review).
+Ten PRs stack in order from `release/2.1`. One generation job covers one persona and run number, with all sessions run in order on one chatbot client. See [job-loop decision 1](design/job-loop.md#decisions-from-review).
 
 | PR | Scope |
 |---|---|
@@ -68,6 +68,7 @@ Nine PRs stack in order from `release/2.1`. One generation job covers one person
 | 7 | Extract saved-session lookup and session execution from `Conversation.run()`. |
 | 8 | Remove the legacy generation result dictionary and job index. Verify transcripts, logs, and job events and restore `Job.run() -> None`. |
 | 9 | Pass a config for one model and run folder to the per-model generation function. |
+| 10 | Replace the folder-wide resume index with a `SavedRun` for one persona and repeat, shared by the completion check and partial resume. |
 
 Each PR gets a CHANGELOG entry and runs the offline suite, the full-run replay, Ruff format and lint checks, import contracts, and Pyright. The Pyright baseline is 39 errors. The replay should preserve the recorded outputs, with the new event log added in PR 5.
 

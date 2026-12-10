@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Generation resume check simplified**—Each generation job reads what is saved for its own persona and repeat into one `SavedRun` (a legacy whole-conversation transcript, plus the saved sessions), used both to skip a finished conversation and to skip saved sessions inside an unfinished one. It replaces the folder-wide resume index that every lookup had narrowed to one persona and repeat. Resume behavior is unchanged.
 - **Per-model generation config**—Per-model generation takes an internal config with the selected user model and its run folder. The CLI and saved config format stay the same.
 - **Generation job results**—Generation jobs write transcripts and logs, and the loop records their status. `Conversation.run()` returns `None` and propagates the original failure after cleanup.
 - **Generation session handling**—`Conversation.run()` delegates saved-session lookup and session execution to separate helpers.
