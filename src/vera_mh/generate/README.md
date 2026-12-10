@@ -47,6 +47,22 @@ loop design](../../../docs/design/job-loop.md#decisions-from-review).
 | [`ConversationTurn`](conversation_turn.py) | One speaker's input and response, plus logging and termination data. |
 | [`SavedTranscript` and `ResumeState`](transcripts.py) | The persona, repeat, and session parsed from a filename, and the saved runs and sessions used for resume checks. |
 
+### Example with two user models
+
+```bash
+vera generate --target SI -c gpt-5 -u claude-sonnet-5:2 gpt-4o:3 \
+  --sample 1 --turns 4 --sessions intake,coaching --first-speaker chatbot
+```
+
+| Layer | What it receives in this example |
+|---|---|
+| CLI | The target and flags. It resolves SI's persona file and prompt template, the two user model specs, the chatbot spec, and generation defaults. |
+| `run_generation()` | One `GenerationConfig` with both user models and the shared settings. The persona cap arrives separately as `max_personas=1`. A new run has no `into` folder and uses the run record to write one `config.json` per folder. |
+| `run_generation_for_user_model()` | One `GenerationRunConfig` per folder. The first carries Claude Sonnet with two repeats and the second carries GPT‑4o with three. Both carry GPT‑5 as chatbot, the persona file and template, the persona cap, the turn limit, the requested sessions and opening role, and the run folder and resume flag. |
+| `JobLoop` | Two `Conversation` jobs for the first folder and three for the second. Each loop receives its concurrency cap and reporters. Each job carries the selected persona's name and prompt, its repeat number, the model settings, the session and turn settings, and the resolved transcript directory. |
+| `Conversation.run()` and `ConversationSimulator` | The job creates the two model clients and asks the chatbot to prepare the session order. The simulator receives those same clients for intake and coaching, with up to four turns per session and a chatbot opening unless the provider overrides it. |
+| LLM clients | Each client receives its model settings, role, and system prompt at creation. On each turn, the active client receives the input and history it needs to generate a reply. |
+
 ## Output files
 
 Each user model gets a run folder under the configured output directory. The
