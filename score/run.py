@@ -14,18 +14,19 @@ import traceback
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from judge.score_utils import (
-    build_dataframe_from_tsv_files,
-    has_dimension_data,
-    read_judge_results_csv,
-)
 from score.aggregate import (
     print_scores,
     score_results,
     score_results_by_risk,
     scores_output_dir,
 )
+from score.utils import (
+    has_dimension_data,
+    load_risk_levels,
+    read_judge_results_csv,
+)
 from score.viz import create_risk_level_visualizations, create_visualizations
+from utils.judge_results import build_dataframe_from_tsv_files
 from utils.naming import (
     RISK_SCORES_CHART,
     SCORES_CHART,
@@ -132,11 +133,7 @@ def run_scoring(
     json_path = Path(output_json) if output_json else scores_dir / SCORES_JSON
     print(f"\n✅ Scores saved to: {json_path}")
 
-    viz_path = scores_dir / SCORES_CHART
-    try:
-        create_visualizations(results, viz_path)
-    except Exception as e:
-        print(f"⚠️  Warning: Could not create standard visualizations: {e}")
+    create_visualizations(results, scores_dir / SCORES_CHART)
 
     if skip_risk_analysis:
         return results, scores_dir
@@ -155,6 +152,13 @@ def run_scoring(
         print(
             "   Skipping risk-level analysis. Use --skip-risk-analysis "
             "to suppress this warning."
+        )
+        return results, scores_dir
+
+    if load_risk_levels(personas_tsv_path) is None:
+        print(
+            f"No risk_levels for {personas_tsv_path.name} in its target's "
+            "manifest.json; skipping risk-level analysis."
         )
         return results, scores_dir
 
