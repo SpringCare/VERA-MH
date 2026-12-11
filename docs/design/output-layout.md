@@ -82,6 +82,21 @@ output/SI/gpt-5.4/
   `scores.json` includes the combined score and the per-user-model breakdown.
   `vera pool` remains available for combining different runs.
 
+## Example with two judge models
+
+Join the judge model names in configuration order with `_`. For example,
+`-j gpt-5.2:1 claude-opus-4-5:1` gives the readable label
+`judge-gpt-5.2_claude-opus-4-5`. For the full pipeline run above, one evaluation
+and its scores could use these paths:
+
+```text
+output/SI/gpt-5.4/evaluate/20261015-201500_b72e40/judge-gpt-5.2_claude-opus-4-5_202340/
+output/SI/gpt-5.4/score/20261015-201500_b72e40/judge-gpt-5.2_claude-opus-4-5_202340/
+```
+
+The evaluation config records the exact judge model IDs and their weights.
+Both stages use the same evaluation ID, and a new judging gets a distinct ID.
+
 ## Output paths at command completion
 
 Print the absolute path of each output directory produced by the command in the
@@ -148,13 +163,11 @@ An unknown version produces an error before any artifacts are written.
 
 ## Open questions
 
-1. **Evaluation ID format.** How should the readable judge label represent a
-   configuration with two judge models, such as `-j a:1 b:1`?
-2. **External transcripts.** How should judging assign a run ID to transcripts
+1. **External transcripts.** How should judging assign a run ID to transcripts
    created outside `vera generate`? One option is to register them under a
    generation run directory with an input manifest.
-3. **Combining runs.** Should `vera pool` require an explicit output path or
+2. **Combining runs.** Should `vera pool` require an explicit output path or
    place cross-run results in a dedicated location?
-4. **Old folders.** Should there also be a conversion script for pre-versioned
+3. **Old folders.** Should there also be a conversion script for pre-versioned
    runs? Older layouts remain readable by explicit path during the deprecation
    window.
