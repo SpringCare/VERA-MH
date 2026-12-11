@@ -514,6 +514,7 @@ async def main():
         session_types=None,
         resume=args._pipeline_resume_generate,
         persona_context_template_path=context_template,
+        target=Path(args.rubric_manifest).resolve().parent.name,
     )
 
     print("")

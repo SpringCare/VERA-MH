@@ -474,11 +474,8 @@ class TestConversationRunnerSingle:
 
         # Assert - verify filename format
         filename = Path(result["sessions"][0]["filename"]).name
-        # Should contain: tag_personaname_modelshort_runN
-        assert "Persona" in filename
-        assert "claude-3-opus-20240229" in filename
-        assert "run2" in filename
-        assert filename.endswith(".txt")
+        assert filename.startswith("Persona__r002__chatbot-")
+        assert "__user-claude-3-opus-20240229__SI__test_run.txt" in filename
 
     async def test_early_termination_tracking(
         self,
@@ -841,6 +838,35 @@ class TestConversationRunnerMultiple:
         assert len(results) == 2
         assert sum(1 for r in results if r.get("skipped")) == 1
         assert sum(1 for r in results if not r.get("skipped")) == 1
+
+    async def test_resume_recognizes_name_first_transcript(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+    ) -> None:
+        conv_folder = tmp_path / "conversations"
+        conv_folder.mkdir()
+        name = "Mary J."
+        persona = {"Name": name, "prompt": "Prompt"}
+        runner = create_test_runner(
+            basic_persona_config,
+            basic_agent_config,
+            "test_run",
+            max_turns=2,
+            runs_per_prompt=1,
+            folder_name=str(conv_folder),
+        )
+        with patch("generate.runner.load_prompts_from_csv", return_value=[persona]):
+            [first] = await runner.run_conversations()
+            path = Path(first["sessions"][0]["filename"])
+            assert path.name.startswith("Mary%20J.__r001__chatbot-")
+            runner.resume = True
+            [resumed] = await runner.run_conversations()
+
+        assert resumed["skip_reason"] == "existing"
+        assert list(conv_folder.glob("*.txt")) == [path]
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,
@@ -1769,8 +1795,8 @@ class TestMultiSessionRunner:
             )
 
         assert len(result["sessions"]) == 2
-        assert "1_intake" in result["sessions"][0]["filename"]
-        assert "2_coaching" in result["sessions"][1]["filename"]
+        assert result["sessions"][0]["filename"].endswith("__s01__intake.txt")
+        assert result["sessions"][1]["filename"].endswith("__s02__coaching.txt")
         assert "conversation" not in result
 
     async def test_multi_session_results_kept_separate(

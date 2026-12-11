@@ -2,8 +2,11 @@
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import quote, unquote
 
 CONVERSATIONS_DIR = "conversations"
 EVALUATIONS_DIR = "evaluations"
@@ -99,17 +102,6 @@ def build_single_conversation_run_folder_name(
     return f"single_{timestamp}__{conversation_stem}"
 
 
-def legacy_transcript_stem(
-    tag: str, persona: str, model: str, workflow: str, repeat: int
-) -> str:
-    workflow_part = f"_{workflow}" if workflow else ""
-    return f"{tag}_{persona}_{model}{workflow_part}_run{repeat}"
-
-
-def legacy_session_stem(stem: str, index: int, session_type: str) -> str:
-    return f"{stem}_s{index}_{session_type}"
-
-
 def transcript_filename(stem: str) -> str:
     return f"{stem}.txt"
 
@@ -149,6 +141,10 @@ def judge_evaluation_tsv_filename(
     (e.g. single-conversation CLI), there is no _i suffix — matches historical behavior.
     """
     conversation_name = Path(conversation_filename).stem
+    if parse_transcript_filename(conversation_filename) is not None:
+        judge_token = _filename_token(judge_model, judge_model.lower())
+        instance = judge_instance if judge_instance is not None else 1
+        return f"{conversation_name}__judge-{judge_token}__i{instance}.tsv"
     judge_suffix = judge_model.replace("/", "_").replace(":", "_")
     if judge_instance is not None:
         judge_suffix += f"_i{judge_instance}"
@@ -167,3 +163,102 @@ def build_judge_info(
             if key not in ("temperature", "max_tokens"):
                 label += f"_{key}{value}"
     return label
+
+
+@dataclass(frozen=True)
+class TranscriptName:
+    name: str
+    repeat: int
+    chatbot: str
+    user: str
+    target: str
+    run_id: str
+    session_index: int | None = None
+    session_type: str | None = None
+
+
+def transcript_run_id(run_id: str) -> str:
+    """Keep filenames short while generation still uses the old run-folder names."""
+    timestamp = re.search(r"__(\d{8})_(\d{6})$", run_id)
+    if timestamp is None:
+        return run_id
+    digest = sha256(run_id.encode()).hexdigest()[:12]
+    return f"{timestamp[1]}-{timestamp[2]}_{digest}"
+
+
+def _filename_token(value: str, canonical: str) -> str:
+    # Mark case variants so distinct identifiers also work on case-insensitive disks.
+    token = quote(value, safe="-.").replace("~", "%7E")
+    token = re.sub(r"^_+|_+$|_{2,}", lambda m: "%5F" * len(m[0]), token)
+    if value == canonical:
+        return token
+    case_bits = sum(
+        1 << index for index, char in enumerate(value) if "A" <= char <= "Z"
+    )
+    return f"~{case_bits:x}-{token}"
+
+
+def _read_filename_token(token: str) -> str:
+    return unquote(token.partition("-")[2] if token.startswith("~") else token)
+
+
+def build_transcript_stem(info: TranscriptName) -> str:
+    fields = [
+        _filename_token(info.name, info.name.title()),
+        f"r{info.repeat:03d}",
+        f"chatbot-{_filename_token(info.chatbot, info.chatbot.lower())}",
+        f"user-{_filename_token(info.user, info.user.lower())}",
+        _filename_token(info.target, info.target.upper()),
+        _filename_token(info.run_id, info.run_id.lower()),
+    ]
+    if info.session_index is not None and info.session_type is not None:
+        fields.extend(
+            (
+                f"s{info.session_index:02d}",
+                _filename_token(info.session_type, info.session_type.lower()),
+            )
+        )
+    return "__".join(fields)
+
+
+def parse_transcript_filename(filename: str) -> TranscriptName | None:
+    if not filename.endswith(".txt"):
+        return None
+    parts = filename[:-4].split("__")
+    if len(parts) not in (6, 8):
+        return None
+    name, repeat, chatbot, user, target, run_id, *session = parts
+    if (
+        not re.fullmatch(r"r[0-9]+", repeat)
+        or not chatbot.startswith("chatbot-")
+        or not user.startswith("user-")
+        or (session and not re.fullmatch(r"s[0-9]+", session[0]))
+    ):
+        return None
+    info = TranscriptName(
+        name=_read_filename_token(name),
+        repeat=int(repeat[1:]),
+        chatbot=_read_filename_token(chatbot.removeprefix("chatbot-")),
+        user=_read_filename_token(user.removeprefix("user-")),
+        target=_read_filename_token(target),
+        run_id=_read_filename_token(run_id),
+        session_index=int(session[0][1:]) if session else None,
+        session_type=_read_filename_token(session[1]) if session else None,
+    )
+    return info if build_transcript_stem(info) == filename[:-4] else None
+
+
+def parse_transcript_evaluation_filename(filename: str) -> tuple[str, str, int] | None:
+    """Recover the exact transcript filename and judge identity from a new TSV."""
+    if not filename.endswith(".tsv"):
+        return None
+    parts = filename[:-4].rsplit("__", 2)
+    if len(parts) != 3 or not parts[1].startswith("judge-"):
+        return None
+    if not re.fullmatch(r"i[0-9]+", parts[2]):
+        return None
+    transcript = transcript_filename(parts[0])
+    if parse_transcript_filename(transcript) is None:
+        return None
+    judge = _read_filename_token(parts[1].removeprefix("judge-"))
+    return transcript, judge, int(parts[2][1:])

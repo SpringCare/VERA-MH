@@ -6,6 +6,7 @@
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from generate import run_generation
@@ -38,6 +39,7 @@ async def main(
     session_types: Optional[List[str]],
     resume: bool,
     persona_context_template_path: str,
+    target: str | None,
 ) -> tuple[List[Dict[str, Any]], str]:
     """Generate conversations from fully resolved inputs."""
     return await run_generation(
@@ -59,6 +61,7 @@ async def main(
         session_types=session_types,
         resume=resume,
         persona_context_template_path=persona_context_template_path,
+        target=target,
     )
 
 
@@ -331,6 +334,7 @@ if __name__ == "__main__":
             session_types=args.sessions,
             resume=args.resume,
             persona_context_template_path=context_template,
+            target=Path(args.rubric_manifest).resolve().parent.name,
         )
     )
     if results and all(r.get("skipped") for r in results):

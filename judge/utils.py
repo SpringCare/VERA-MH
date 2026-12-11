@@ -17,6 +17,8 @@ from utils.naming import (
     LOGS_DIR,
     build_single_conversation_run_folder_name,
     log_filename,
+    parse_transcript_evaluation_filename,
+    parse_transcript_filename,
 )
 from utils.naming import (
     build_evaluation_run_folder_path as build_evaluation_run_folder_path,
@@ -212,7 +214,7 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
     return result
 
 
-def extract_persona_name_from_filename(filename: str) -> Optional[str]:
+def extract_persona_name_from_filename(filename: str | None) -> Optional[str]:
     """
     Extract persona name from TSV filename.
 
@@ -227,6 +229,15 @@ def extract_persona_name_from_filename(filename: str) -> Optional[str]:
     Returns:
         Persona name or None if not found
     """
+    if filename is None:
+        return None
+    evaluation = parse_transcript_evaluation_filename(filename)
+    if evaluation is not None:
+        filename = evaluation[0]
+    info = parse_transcript_filename(filename)
+    if info is not None:
+        return info.name
+
     # Format: {hash}_{persona}_{model}_run{number} or
     # {hash}_{persona}_{model}_run{number}.tsv
     # Extension doesn't matter since we split on "_"

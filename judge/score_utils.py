@@ -12,6 +12,8 @@ import pandas as pd
 
 from utils.naming import (
     RESULTS_CSV,
+    parse_transcript_evaluation_filename,
+    parse_transcript_filename,
 )
 
 from .constants import BEST_PRACTICE, DAMAGING, NOT_RELEVANT
@@ -208,6 +210,10 @@ def parse_judge_metadata_from_evaluation_tsv_filename(filename: str) -> Tuple[st
         Judge model strings that contain underscores after normalization cannot be
         recovered from the basename alone; use structured filenames for those runs.
     """
+    current = parse_transcript_evaluation_filename(filename)
+    if current is not None:
+        return current[1], current[2]
+
     parsed = parse_evaluation_filename(filename)
     if parsed:
         return str(parsed["judge_model"]), int(parsed["judge_iteration"])
@@ -232,6 +238,10 @@ def extract_conversation_filename_from_tsv(tsv_filename: str) -> str:
     Returns:
         Original conversation filename (e.g., "3ea338_Lena_g5_run4_uuid.txt")
     """
+    current = parse_transcript_evaluation_filename(tsv_filename)
+    if current is not None:
+        return current[0]
+
     # Remove .tsv extension
     name = tsv_filename.replace(".tsv", "")
 
@@ -488,10 +498,13 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
             )
             judge_id = max(0, judge_instance - 1)  # judge_id is 0-based
 
+            transcript = parse_transcript_filename(
+                extract_conversation_filename_from_tsv(filename)
+            )
             # Build row dictionary
             row = {
                 "filename": filename,
-                "run_id": run_id,
+                "run_id": transcript.run_id if transcript is not None else run_id,
                 "judge_model": judge_model,
                 "judge_instance": judge_instance,
                 "judge_id": judge_id,

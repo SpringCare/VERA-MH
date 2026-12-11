@@ -14,6 +14,7 @@ import aiofiles
 import pandas as pd
 
 from judge.question_navigator import QuestionNavigator
+from utils.naming import parse_transcript_filename
 from utils.rubric_manifest import load_manifest_rubric_paths
 
 # Rubric TSV column names - single source of truth for rubric structure
@@ -568,10 +569,11 @@ class ConversationData:
         async with aiofiles.open(path, "r", encoding="utf-8") as f:
             content = await f.read()
 
-        # Extract metadata from path
+        # The basename carries the run ID for current transcripts.
+        info = parse_transcript_filename(path.name)
         metadata = {
             "filename": path.name,
-            "run_id": path.parent.name,
+            "run_id": info.run_id if info is not None else path.parent.name,
             "source_path": str(path),
         }
 

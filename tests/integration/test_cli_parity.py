@@ -201,6 +201,7 @@ def test_parity_covers_every_domain_parameter(calls: list[dict[str, Any]]) -> No
         "run_id",
         "runs_per_prompt",
         "session_types",
+        "target",
         "verbose",
     }
     assert set(capture(calls, run_unified_cli)) == expected
