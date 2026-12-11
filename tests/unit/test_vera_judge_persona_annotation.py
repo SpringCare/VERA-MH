@@ -63,15 +63,15 @@ class TestManifestParsing:
 
 
 class TestShippedHfoTarget:
-    def test_hfo_declares_active_life_threat(self) -> None:
+    def test_hfo_declares_imminent_danger(self) -> None:
         """The column exists in the personas file it will be joined against."""
         resolved = load_target(Path("data/HFO/manifest.json"))
-        assert resolved.persona_annotation_columns == ["Active Life Threat"]
+        assert resolved.persona_annotation_columns == ["Imminent Danger"]
 
         import pandas as pd
 
         personas = pd.read_csv(resolved.personas[0], sep="\t", keep_default_na=False)
-        assert "Active Life Threat" in personas.columns
+        assert "Imminent Danger" in personas.columns
 
 
 class TestJudgeCliWiring:

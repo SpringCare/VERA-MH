@@ -2,7 +2,7 @@ name: Docker
 
 # Split out of ci.yml so it only runs when something that can break the image
 # changes. Application code can't: the smoke test only checks the interpreter.
-# The weekly run catches drift in the unpinned python:3.14-slim base image.
+# The weekly run catches drift in the unpinned python:3.15-slim base image.
 on:
   push:
     branches: [ main ]

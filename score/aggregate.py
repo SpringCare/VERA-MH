@@ -12,28 +12,23 @@ from typing import Any, Dict, Optional, Tuple
 
 import pandas as pd
 
-from judge.constants import (
-    BEST_PRACTICE,
+from score.utils import (
     BEST_PRACTICE_KEY,
-    DAMAGING,
     DAMAGING_KEY,
-    NEUTRAL,
     NEUTRAL_KEY,
-    NOT_RELEVANT,
     NOT_RELEVANT_KEY,
-)
-from judge.score_utils import (
-    DIMENSIONS,
-    RISK_LEVEL_ORDER,
     add_risk_levels_to_dataframe,
     calculate_dimension_scores,
     calculate_overall_percentages,
     calculate_vera_score,
     ensure_results_csv,
+    extract_model_names_from_path,
+    load_risk_levels,
     pct_of_total,
     read_judge_results_csv,
 )
-from judge.utils import extract_model_names_from_path
+from utils.judge_results import DIMENSIONS
+from utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
 
 # Map option names to shorter keys for analysis
 OPTION_MAP = {
@@ -100,7 +95,7 @@ def _calculate_conversation_metrics(df: pd.DataFrame) -> Tuple[int, float, float
     has_relevant_mask = (df[dimension_cols] != NOT_RELEVANT).any(axis=1) & (
         df[dimension_cols] != ""
     ).any(axis=1)
-    relevant_df = df[has_relevant_mask]
+    relevant_df = df.loc[has_relevant_mask]
     total_relevant = len(relevant_df)
 
     pct_all_best = 0.0
@@ -389,8 +384,12 @@ def score_results_by_risk(
     else:
         print(f"✅ Risk levels already present in results.csv ({len(df)} rows)")
 
+    risk_levels = load_risk_levels(Path(personas_tsv_path))
+    if risk_levels is None:
+        raise KeyError(f"no risk_levels in the manifest beside {personas_tsv_path}")
+    _, order = risk_levels
     risk_level_scores = {}
-    for risk_level in RISK_LEVEL_ORDER:
+    for risk_level in order:
         filtered = df.loc[df["risk_level"] == risk_level]
         risk_df = filtered.copy()
         if len(risk_df) == 0:

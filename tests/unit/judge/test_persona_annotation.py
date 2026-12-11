@@ -6,15 +6,15 @@ Covers the join that copies target-declared persona columns into results.csv
 judging run over a reporting convenience (`_annotate_with_personas`).
 """
 
+import json
+
 import pandas as pd
 import pytest
 
 from judge.runner import _annotate_with_personas
-from judge.score_utils import (
-    add_persona_columns_to_dataframe,
-    load_persona_column,
-    load_personas_risk_levels,
-)
+from judge.utils import add_persona_columns_to_dataframe
+from score.utils import load_personas_risk_levels
+from utils.judge_results import load_persona_column
 
 # Two targets with deliberately different persona schemas: the point of the
 # generic loader is that neither column name is privileged in code.
@@ -74,9 +74,20 @@ class TestLoadPersonaColumn:
             == "None"
         )
 
-    def test_risk_level_helper_still_joins_si_column(self, tmp_path):
+    def test_risk_level_helper_joins_the_manifests_column(self, tmp_path):
         path = tmp_path / "personas_SI.tsv"
         path.write_text(SI_PERSONAS)
+        (tmp_path / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "personas": [path.name],
+                    "risk_levels": {
+                        "column": "Short Current Suicide Risk Level",
+                        "order": ["None", "Low", "High", "Immediate"],
+                    },
+                }
+            )
+        )
         assert load_personas_risk_levels(path) == {
             "AAA1111": "High",
             "BBB2222": "None",
