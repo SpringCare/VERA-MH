@@ -23,13 +23,18 @@ That split mirrors how the code used to run (one generation pool and one judging
 
 ## Proposal
 
-One folder per run, under the target and the model under test, with one subfolder per stage, the same stages as the code and the commands (`generate`, `judge`, `score`):
+A new run gets a root directory under its target and chatbot model. In the
+example below, `20261015-194125_3f9a1c/` is the run root and its folder name is the
+run ID, built from the start timestamp and a short config hash. The root holds the
+shared config, progress, and event log. The `generate/` directory inside it holds
+the transcripts and generation logs. Judging and scoring for the same run write
+to sibling directories, and `--into <run>` points to the run root.
 
 ```
 output/
 └── SI/                                      ← target: scores never cross this boundary
     └── gpt-5.4/                             ← model under test: every run against it
-        └── 20261015-194125_3f9a1c/          ← one run: timestamp, then short config hash
+        └── 20261015-194125_3f9a1c/          ← run root (its folder name is the run ID)
             ├── config.json                  ← resolved settings and output layout version, written once
             ├── config.json.sha256
             ├── state.json                   ← resume progress
