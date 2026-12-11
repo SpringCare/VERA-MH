@@ -10,6 +10,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import pandas as pd
 
+from utils.naming import (
+    RESULTS_CSV,
+)
+
 from .constants import BEST_PRACTICE, DAMAGING, NOT_RELEVANT
 from .utils import extract_persona_name_from_filename, load_rubric_structure
 
@@ -783,7 +787,7 @@ def ensure_results_csv(eval_path, *, force: bool = False) -> pd.DataFrame:
     from pathlib import Path
 
     eval_path = Path(eval_path)
-    results_csv_path = eval_path / "results.csv"
+    results_csv_path = eval_path / RESULTS_CSV
 
     if not force and results_csv_path.exists():
         try:

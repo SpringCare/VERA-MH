@@ -74,6 +74,11 @@ from utils.config_schema import (
     ScoringSpec,
 )
 from utils.conversation_layout import resolve_conversation_input
+from utils.naming import (
+    CONVERSATIONS_DIR,
+    EVALUATIONS_DIR,
+    RESULTS_CSV,
+)
 from utils.utils import parse_key_value_list
 
 from . import generate as generate_command
@@ -225,7 +230,7 @@ def _from_config(
     description of a run.
     """
     judging = config_section(config, "judging", command="pipeline")
-    if "conversations" in judging:
+    if CONVERSATIONS_DIR in judging:
         raise ConfigError(
             "pipeline config must not set judging.conversations: the generation "
             "stage supplies the conversations this run judges"
@@ -387,10 +392,10 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
         personas=personas,
         persona_annotation_columns=annotation_columns,
     ).complete(
-        conversations=[str(Path(run_folder) / "conversations")],
+        conversations=[str(Path(run_folder) / CONVERSATIONS_DIR)],
         # Evaluations land beside the transcripts that produced them, the same
         # default `vera judge` applies when `--output` is omitted.
-        output=str(Path(run_folder) / "evaluations"),
+        output=str(Path(run_folder) / EVALUATIONS_DIR),
     )
     # Exactly one of each, enforced by `JudgingConfig.__post_init__`; the
     # unpacking fails loudly rather than judging only the first if that changes.
@@ -420,7 +425,7 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
     )
 
     scoring = pipeline_run.scoring.complete(
-        results=str(Path(evaluation_folder) / "results.csv"), output=None
+        results=str(Path(evaluation_folder) / RESULTS_CSV), output=None
     )
     run_scoring(
         results_csv=scoring.results,

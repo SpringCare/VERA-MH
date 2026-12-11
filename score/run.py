@@ -26,6 +26,11 @@ from score.aggregate import (
     scores_output_dir,
 )
 from score.viz import create_risk_level_visualizations, create_visualizations
+from utils.naming import (
+    RISK_SCORES_CHART,
+    SCORES_CHART,
+    SCORES_JSON,
+)
 
 
 def _rebuild_dataframe_if_needed(results_csv_path: Path) -> bool:
@@ -124,10 +129,10 @@ def run_scoring(
     print_scores(results)
 
     scores_dir = scores_output_dir(str(results_csv_path))
-    json_path = Path(output_json) if output_json else scores_dir / "scores.json"
+    json_path = Path(output_json) if output_json else scores_dir / SCORES_JSON
     print(f"\n✅ Scores saved to: {json_path}")
 
-    viz_path = scores_dir / "scores_visualization.png"
+    viz_path = scores_dir / SCORES_CHART
     try:
         create_visualizations(results, viz_path)
     except Exception as e:
@@ -157,7 +162,7 @@ def run_scoring(
         risk_results = score_results_by_risk(
             str(results_csv_path), str(personas_tsv_path)
         )
-        risk_viz_path = scores_dir / "scores_by_risk_visualization.png"
+        risk_viz_path = scores_dir / RISK_SCORES_CHART
         create_risk_level_visualizations(risk_results, risk_viz_path)
     except Exception as e:
         print(f"⚠️  Warning: Could not create risk-level analysis: {e}")

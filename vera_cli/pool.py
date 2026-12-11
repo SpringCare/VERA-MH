@@ -28,6 +28,9 @@ from typing import Any
 
 from score import run_pooling
 from utils.config_schema import InvocationConfig, PoolingConfig, RunConfig
+from utils.naming import (
+    RESULTS_CSV,
+)
 
 from .config import (
     ConfigError,
@@ -83,7 +86,7 @@ def _existing_evaluation(path: str, *, field: str) -> str:
     resolved = Path(path).resolve()
     if resolved.is_dir():
         return str(resolved)
-    if resolved.is_file() and resolved.name == "results.csv":
+    if resolved.is_file() and resolved.name == RESULTS_CSV:
         return str(resolved)
     raise ConfigError(
         f"{field} must be an evaluation folder or its results.csv: {resolved}"

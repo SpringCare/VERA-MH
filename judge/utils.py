@@ -13,6 +13,17 @@ from utils.logging_utils import (
     log_llm_failure_metadata,
     log_llm_response_metadata,
 )
+from utils.naming import (
+    LOGS_DIR,
+    build_single_conversation_run_folder_name,
+    log_filename,
+)
+from utils.naming import (
+    build_evaluation_run_folder_path as build_evaluation_run_folder_path,
+)
+from utils.naming import (
+    judge_evaluation_tsv_filename as judge_evaluation_tsv_filename,
+)
 
 __all__ = [
     "extract_last_response_metadata",
@@ -44,37 +55,6 @@ def parse_judge_models(model_arg):
     return judge_models
 
 
-def build_evaluation_run_folder_path(
-    output_root: str,
-    judge_info: str,
-    timestamp: str,
-    conversation_run_basename: str,
-) -> str:
-    """
-    Build the folder path for a judge evaluation run.
-    """
-    folder_name = f"j_{judge_info}_{timestamp}__{conversation_run_basename}"
-    return str(Path(output_root) / folder_name)
-
-
-def judge_evaluation_tsv_filename(
-    conversation_filename: str,
-    judge_model: str,
-    judge_instance: Optional[int] = None,
-) -> str:
-    """
-    Basename of the per-evaluation TSV written by LLMJudge._save_results.
-
-    When judge_instance is set (batch runner), suffix is _i{instance}. When None
-    (e.g. single-conversation CLI), there is no _i suffix — matches historical behavior.
-    """
-    conversation_name = Path(conversation_filename).stem
-    judge_suffix = judge_model.replace("/", "_").replace(":", "_")
-    if judge_instance is not None:
-        judge_suffix += f"_i{judge_instance}"
-    return f"{conversation_name}_{judge_suffix}.tsv"
-
-
 def build_single_conversation_judge_run_key(
     conversation_path: str | Path,
     *,
@@ -91,7 +71,7 @@ def build_single_conversation_judge_run_key(
     dt = datetime.now() if now is None else now
     ts = dt.strftime("%Y%m%d_%H%M%S_%f")[:-3]
     stem = Path(conversation_path).stem
-    return f"single_{ts}__{stem}"
+    return build_single_conversation_run_folder_name(stem, ts, sanitize=False)
 
 
 def get_judge_logs_root() -> str:
@@ -128,12 +108,12 @@ def build_judge_task_log_path(
     )
     stem = Path(tsv_name).stem
     if output_folder is not None:
-        return str(Path(output_folder) / "logs" / f"{stem}.log")
+        return str(Path(output_folder) / LOGS_DIR / log_filename(stem))
     if not run_key:
         raise ValueError("run_key is required when output_folder is not set")
     # Legacy layout: {logs_root}/{run_key}/{stem}.log
     root = logs_root if logs_root is not None else get_judge_logs_root()
-    return str(Path(root) / run_key / f"{stem}.log")
+    return str(Path(root) / run_key / log_filename(stem))
 
 
 def load_rubric_structure(

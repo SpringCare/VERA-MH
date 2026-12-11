@@ -28,8 +28,14 @@ from utils.logging_utils import (
     setup_conversation_logger,
 )
 from utils.naming import (
+    CONVERSATIONS_DIR,
+    LOGS_DIR,
     TRANSCRIPT_RUN_SUFFIX_RE,
+    legacy_session_stem,
+    legacy_transcript_stem,
+    log_filename,
     persona_token_for_transcript_stem,
+    transcript_filename,
 )
 
 from .conversation_simulator import ConversationSimulator
@@ -46,7 +52,7 @@ class ConversationRunner:
         run_id: str,
         max_turns: int = 6,
         runs_per_prompt: int = 3,
-        folder_name: str = "conversations",
+        folder_name: str = CONVERSATIONS_DIR,
         max_concurrent: Optional[int] = None,
         max_total_words: Optional[int] = None,
         max_personas: Optional[int] = None,
@@ -78,7 +84,7 @@ class ConversationRunner:
         # transcripts_dir (e.g. p_run/conversations/), not folder_name.
         transcripts_dir, _, _ = resolve_conversation_input(folder_name)
         self.transcripts_dir = transcripts_dir
-        self.logs_dir = os.path.join(transcripts_dir, "logs")
+        self.logs_dir = os.path.join(transcripts_dir, LOGS_DIR)
 
     @staticmethod
     def _resolve_persona_safe_from_stem(
@@ -375,10 +381,12 @@ class ConversationRunner:
 
         tag = uuid.uuid4().hex[:6]
 
-        workflow = self.agent_model_config.get("workflow", "")
-        workflow_part = f"_{workflow}" if workflow else ""
-        filename_base = (
-            f"{tag}_{persona_name}_{model_name}{workflow_part}_run{run_number}"
+        filename_base = legacy_transcript_stem(
+            tag,
+            persona_name,
+            model_name,
+            self.agent_model_config.get("workflow", ""),
+            run_number,
         )
         os.makedirs(f"{self.folder_name}", exist_ok=True)
         os.makedirs(self.transcripts_dir, exist_ok=True)
@@ -494,7 +502,7 @@ class ConversationRunner:
                 )
 
                 session_stem = (
-                    f"{filename_base}_s{i}_{session_type}"
+                    legacy_session_stem(filename_base, i, session_type)
                     if multi_session
                     else filename_base
                 )
@@ -549,7 +557,7 @@ class ConversationRunner:
                             "conversation": [],
                             "filename": None,
                             "log_file": os.path.join(
-                                self.logs_dir, f"{session_stem}.log"
+                                self.logs_dir, log_filename(session_stem)
                             ),
                             "duration": time.time() - session_start,
                             "early_termination": False,
@@ -582,7 +590,7 @@ class ConversationRunner:
                         total_time=session_time,
                     )
 
-                    output_filename = f"{session_stem}.txt"
+                    output_filename = transcript_filename(session_stem)
                     simulator.save_conversation(output_filename, self.transcripts_dir)
                     sessions.append(
                         {
@@ -594,7 +602,7 @@ class ConversationRunner:
                                 self.transcripts_dir, output_filename
                             ),
                             "log_file": os.path.join(
-                                self.logs_dir, f"{session_stem}.log"
+                                self.logs_dir, log_filename(session_stem)
                             ),
                             "duration": session_time,
                             "early_termination": session_early_term,

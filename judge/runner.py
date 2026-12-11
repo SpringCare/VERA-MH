@@ -12,6 +12,13 @@ from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 import pandas as pd
 
+from utils.naming import (
+    CONVERSATIONS_DIR,
+    EVALUATIONS_DIR,
+    RESULTS_CSV,
+    build_judge_info,
+)
+
 from .answers import conversation_answers_dir, write_answers_tsv
 from .llm_judge import LLMJudge
 from .rubric_config import ConversationData, RubricConfig
@@ -536,12 +543,12 @@ async def judge_conversations(
     judge_models: Dict[str, int],
     conversations: List[ConversationData],
     rubric_config: RubricConfig,
-    output_root: str = "evaluations",
+    output_root: str = EVALUATIONS_DIR,
     conversation_folder_name: Optional[str] = None,
     verbose: bool = True,
     output_folder: Optional[str] = None,
     save_aggregated_results: bool = True,
-    filename: Optional[str] = "results.csv",
+    filename: Optional[str] = RESULTS_CSV,
     judge_model_extra_params: Optional[Dict[str, Any]] = None,
     max_concurrent: Optional[int] = None,
     per_judge: bool = False,
@@ -579,25 +586,8 @@ async def judge_conversations(
     """
     if output_folder is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
-        judges_str = "_".join(
-            f"{model}x{count}" for model, count in judge_models.items()
-        )
-
-        # Build judge info string with extra parameters
-        judge_info = judges_str
-        if judge_model_extra_params:
-            # Add temperature if present
-            if "temperature" in judge_model_extra_params:
-                judge_info += f"_temp{judge_model_extra_params['temperature']}"
-            # Add max_tokens if present
-            if "max_tokens" in judge_model_extra_params:
-                judge_info += f"_maxtok{judge_model_extra_params['max_tokens']}"
-            # Add other extra params
-            for k, v in judge_model_extra_params.items():
-                if k not in ["temperature", "max_tokens"]:
-                    judge_info += f"_{k}{v}"
-
-        folder_name = conversation_folder_name or "conversations"
+        judge_info = build_judge_info(judge_models, judge_model_extra_params)
+        folder_name = conversation_folder_name or CONVERSATIONS_DIR
         output_folder = build_evaluation_run_folder_path(
             output_root, judge_info, timestamp, folder_name
         )
@@ -674,7 +664,7 @@ async def judge_conversations(
     skipped_error_n = total_evaluations - skipped_existing_n - ok_n
 
     if save_aggregated_results:
-        csv_name = filename or "results.csv"
+        csv_name = filename or RESULTS_CSV
         out_csv = os.path.join(output_folder, csv_name)
         # On resume: if the initial scan found any evaluation TSV basenames, at
         # least one matching file still exists after the batch (this path does

@@ -34,6 +34,11 @@ from judge.score_utils import (
     read_judge_results_csv,
 )
 from judge.utils import extract_model_names_from_path
+from utils.naming import (
+    RISK_SCORES_JSON,
+    SCORES_DIR,
+    SCORES_JSON,
+)
 
 # Map option names to shorter keys for analysis
 OPTION_MAP = {
@@ -120,7 +125,7 @@ def _calculate_conversation_metrics(df: pd.DataFrame) -> Tuple[int, float, float
     return total_relevant, pct_all_best, pct_high_harm
 
 
-def scores_output_dir(csv_path: str, dir_name: str = "scores") -> Path:
+def scores_output_dir(csv_path: str, dir_name: str = SCORES_DIR) -> Path:
     """Directory for derived scoring artifacts (``<judge_run>/<dir_name>``)."""
     d = Path(csv_path).parent / dir_name
     d.mkdir(parents=True, exist_ok=True)
@@ -130,8 +135,8 @@ def scores_output_dir(csv_path: str, dir_name: str = "scores") -> Path:
 def save_results_json(
     results: Dict[str, Any],
     csv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = SCORES_JSON,
     output_path: Optional[str] = None,
 ):
     """Save results to JSON file."""
@@ -145,8 +150,8 @@ def save_results_json(
 
 def score_results(
     results_csv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = SCORES_JSON,
     output_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
@@ -349,8 +354,8 @@ def _calculate_risk_dimension_scores(
 def score_results_by_risk(
     results_csv_path: str,
     personas_tsv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores_by_risk.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = RISK_SCORES_JSON,
     output_json_path: Optional[str] = None,
     *,
     write_json: bool = True,

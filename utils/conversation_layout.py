@@ -3,7 +3,7 @@
 import os
 from typing import Optional
 
-from .naming import is_generation_run_folder_basename
+from .naming import CONVERSATIONS_DIR, is_generation_run_folder_basename
 
 
 def resolve_conversation_input(folder: str) -> tuple[str, Optional[str], str]:
@@ -32,7 +32,7 @@ def resolve_conversation_input(folder: str) -> tuple[str, Optional[str], str]:
       and judging agree on the nested layout.
     """
     folder = os.path.normpath(os.path.abspath(folder))
-    nested = os.path.join(folder, "conversations")
+    nested = os.path.join(folder, CONVERSATIONS_DIR)
     basename = os.path.basename(folder)
 
     def dir_has_txt_files(path: str) -> bool:
@@ -43,7 +43,7 @@ def resolve_conversation_input(folder: str) -> tuple[str, Optional[str], str]:
     if dir_has_txt_files(nested):
         return nested, folder, basename
     if dir_has_txt_files(folder):
-        if basename == "conversations":
+        if basename == CONVERSATIONS_DIR:
             parent = os.path.dirname(folder)
             parent_base = os.path.basename(parent)
             if (
@@ -54,8 +54,8 @@ def resolve_conversation_input(folder: str) -> tuple[str, Optional[str], str]:
                 return folder, parent, parent_base
         return folder, None, basename
     # Path already ends in .../conversations/ but no .txt yet (or only non-.txt files):
-    # do not fall through to folder/conversations (double "conversations").
-    if basename == "conversations" and os.path.isdir(folder):
+    # do not fall through to folder/conversations (double CONVERSATIONS_DIR).
+    if basename == CONVERSATIONS_DIR and os.path.isdir(folder):
         parent = os.path.dirname(folder)
         parent_base = os.path.basename(parent) if parent else ""
         if parent and parent_base and is_generation_run_folder_basename(parent_base):
