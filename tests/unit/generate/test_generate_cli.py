@@ -30,7 +30,6 @@ def _generation_kwargs(output_folder: str, **overrides: object) -> dict:
         "session_types": None,
         "resume": False,
         "persona_context_template_path": "data/SI/persona_context_template.txt",
-        "target": "SI",
     }
     values.update(overrides)
     return values

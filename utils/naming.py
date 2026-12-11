@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -163,6 +164,22 @@ def build_judge_info(
             if key not in ("temperature", "max_tokens"):
                 label += f"_{key}{value}"
     return label
+
+
+def add_timestamp_to_path(path: Path) -> Path:
+    """
+    Add timestamp to filename before extension.
+
+    Args:
+        path: Original path
+
+    Returns:
+        Path with timestamp inserted before extension (format: YYYYMMDD_HHMMSS)
+    """
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    stem = path.stem
+    suffix = path.suffix
+    return path.parent / f"{stem}_{timestamp}{suffix}"
 
 
 @dataclass(frozen=True)

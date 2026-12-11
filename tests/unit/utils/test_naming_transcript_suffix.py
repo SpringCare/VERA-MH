@@ -33,11 +33,11 @@ class TestTranscriptRunSuffixRe:
 
 
 def test_name_first_transcript_and_judgment_preserve_original_identity():
-    from judge.score_utils import (
+    from utils.judge_results import (
         extract_conversation_filename_from_tsv,
+        extract_persona_name_from_filename,
         parse_judge_metadata_from_evaluation_tsv_filename,
     )
-    from judge.utils import extract_persona_name_from_filename
     from utils.naming import (
         TranscriptName,
         build_transcript_stem,
