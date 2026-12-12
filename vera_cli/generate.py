@@ -166,7 +166,7 @@ def _from_cli(
                 user=models_from_cli(users, getattr(args, "user_params", None)),
                 personas=resolved.personas,
                 persona_context_template=resolved.persona_context_template,
-                target=Path(resolved.manifest).parent.name,
+                target=resolved.name,
                 turns=flag_value(args, "turns", defaults=DEFAULTS),
                 # CLI paths resolve against the working directory, unlike config
                 # paths, which resolve against the repository root.
@@ -265,7 +265,7 @@ def _persona_sets(
             (
                 target.personas,
                 target.persona_context_template,
-                Path(target.manifest).parent.name,
+                target.name,
             )
             for target in targets
         ]

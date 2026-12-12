@@ -14,7 +14,11 @@ import aiofiles
 import pandas as pd
 
 from judge.question_navigator import QuestionNavigator
-from utils.naming import parse_transcript_filename
+from utils.naming import (
+    CONVERSATIONS_DIR,
+    generation_run_for_artifact,
+    parse_transcript_filename,
+)
 from utils.rubric_manifest import load_manifest_rubric_paths
 
 # Rubric TSV column names - single source of truth for rubric structure
@@ -569,11 +573,14 @@ class ConversationData:
         async with aiofiles.open(path, "r", encoding="utf-8") as f:
             content = await f.read()
 
-        # The basename carries the run ID for current transcripts.
-        info = parse_transcript_filename(path.name)
+        run_id = generation_run_for_artifact(path, CONVERSATIONS_DIR)
+        if run_id is not None and parse_transcript_filename(path.name) is None:
+            raise ValueError(
+                f"Expected a name-first transcript in generation run: {path}"
+            )
         metadata = {
             "filename": path.name,
-            "run_id": info.run_id if info is not None else path.parent.name,
+            "run_id": run_id or path.parent.name,
             "source_path": str(path),
         }
 

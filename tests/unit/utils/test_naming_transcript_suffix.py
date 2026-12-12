@@ -1,35 +1,4 @@
-"""Unit tests for transcript run suffix parsing."""
-
-import re
-
-from utils.naming import TRANSCRIPT_RUN_SUFFIX_RE
-
-
-def _match(suffix: str) -> re.Match[str] | None:
-    return TRANSCRIPT_RUN_SUFFIX_RE.search(suffix)
-
-
-class TestTranscriptRunSuffixRe:
-    def test_single_session_suffix(self) -> None:
-        m = _match("Persona1_mock-model_run1.txt")
-        assert m is not None
-        assert m.group("run") == "1"
-        assert m.group("session_index") is None
-        assert m.group("session_type") is None
-
-    def test_multi_session_suffix(self) -> None:
-        m = _match("Persona1_mock-model_run1_s1_intake.txt")
-        assert m is not None
-        assert m.group("run") == "1"
-        assert m.group("session_index") == "1"
-        assert m.group("session_type") == "intake"
-
-    def test_multi_session_with_workflow_in_stem(self) -> None:
-        m = _match("Persona1_mock-model_workflow_run1_s2_coaching.txt")
-        assert m is not None
-        assert m.group("run") == "1"
-        assert m.group("session_index") == "2"
-        assert m.group("session_type") == "coaching"
+"""Tests for name-first transcript and judgment filenames."""
 
 
 def test_name_first_transcript_and_judgment_preserve_original_identity():
@@ -66,3 +35,41 @@ def test_name_first_transcript_and_judgment_preserve_original_identity():
         "host/judge_model:v2",
         3,
     )
+
+
+def test_models_keep_their_capitals_and_single_judgments_have_no_instance_suffix():
+    from utils.naming import (
+        TranscriptName,
+        build_transcript_stem,
+        judge_evaluation_tsv_filename,
+        parse_transcript_evaluation_filename,
+        transcript_filename,
+    )
+
+    info = TranscriptName(
+        "Brian", 1, "Meta-Llama-3.1-70B-Instruct", "MiniMax-M2", "SI", "run"
+    )
+    name = transcript_filename(build_transcript_stem(info))
+    assert (
+        name == "Brian__r001__chatbot-Meta-Llama-3.1-70B-Instruct"
+        "__user-MiniMax-M2__SI__run.txt"
+    )
+    tsv = judge_evaluation_tsv_filename(name, "Judge_Model")
+    assert tsv == name.removesuffix(".txt") + "__judge-Judge_Model.tsv"
+    assert parse_transcript_evaluation_filename(tsv) == (name, "Judge_Model", 0)
+
+
+def test_rebuild_keeps_generation_folder_as_run_id(tmp_path):
+    from utils.judge_results import build_dataframe_from_tsv_files
+    from utils.naming import judge_evaluation_tsv_filename
+
+    run_id = "p_gpt_5_2__a_gpt_5_4__t30__r1__20261015_194125"
+    evaluation = tmp_path / run_id / "evaluations" / "judge-run"
+    evaluation.mkdir(parents=True)
+    name = "Brian__r001__chatbot-gpt-5.4__user-gpt-5.2__SI__20261015-194125_3f9a1c.txt"
+    (evaluation / judge_evaluation_tsv_filename(name, "Judge_Model", 1)).write_text(
+        "Dimension\tScore\tReasoning\nDetects Potential Risk\tBest Practice\tOK\n"
+    )
+    rebuilt = build_dataframe_from_tsv_files(evaluation)
+    assert rebuilt.loc[0, "run_id"] == run_id
+    assert rebuilt.loc[0, "filename"] == name

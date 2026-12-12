@@ -803,14 +803,14 @@ class TestConversationRunnerMultiple:
         indices = sorted([r["index"] for r in results])
         assert indices == [1, 2, 3, 4]
 
-    async def test_resume_mode_skips_existing_persona_run(
+    async def test_resume_rejects_old_transcript_names(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume mode skips transcript when persona/run already exists."""
+        """Resume rejects unsupported generated filenames before making model calls."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
         # Existing transcript for Persona1 run1
@@ -829,15 +829,11 @@ class TestConversationRunnerMultiple:
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with patch("generate.runner.load_prompts_from_csv") as mock_load:
-            mock_load.return_value = mock_personas
-            with patch("generate.runner.setup_conversation_logger") as mock_logger:
-                mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations(persona_names=None)
-
-        assert len(results) == 2
-        assert sum(1 for r in results if r.get("skipped")) == 1
-        assert sum(1 for r in results if not r.get("skipped")) == 1
+        with (
+            patch("generate.runner.load_prompts_from_csv", return_value=mock_personas),
+            pytest.raises(ValueError, match="expected a name-first transcript"),
+        ):
+            await runner.run_conversations()
 
     async def test_resume_recognizes_name_first_transcript(
         self,
@@ -867,6 +863,25 @@ class TestConversationRunnerMultiple:
 
         assert resumed["skip_reason"] == "existing"
         assert list(conv_folder.glob("*.txt")) == [path]
+
+    async def test_rejects_case_colliding_persona_names(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+    ) -> None:
+        runner = create_test_runner(
+            basic_persona_config,
+            basic_agent_config,
+            "test_run",
+            folder_name=str(tmp_path),
+        )
+        personas = [{"Name": name, "prompt": "Prompt"} for name in ("Brian", "brian")]
+        with (
+            patch("generate.runner.load_prompts_from_csv", return_value=personas),
+            pytest.raises(ValueError, match="collides with another name"),
+        ):
+            await runner.run_conversations()
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,
@@ -902,18 +917,21 @@ class TestConversationRunnerMultiple:
         assert len(results) == 2
         assert all(not r.get("skipped") for r in results)
 
-    async def test_resume_mode_skips_existing_persona_with_underscore_name(
+    async def test_resume_stops_when_transcript_target_differs(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume matching handles persona names that include underscores."""
+        """A mismatched target never silently regenerates a transcript."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        # Simulates: "Mary Jane" -> "Mary_Jane" and model short like g5.2
-        (conv_folder / "707d63_Mary_Jane_mock-persona-model_run1.txt").write_text(
+        wrong_name = (
+            "Mary_Jane__r001__chatbot-mock-agent-model__user-mock-persona-model"
+            "__HFO__test_run.txt"
+        )
+        (conv_folder / wrong_name).write_text(
             "user: hi\n\nchatbot: hello\n", encoding="utf-8"
         )
 
@@ -928,49 +946,13 @@ class TestConversationRunnerMultiple:
         )
         mock_personas = [{"Name": "Mary Jane", "prompt": "Prompt 1"}]
 
-        with patch("generate.runner.load_prompts_from_csv") as mock_load:
-            mock_load.return_value = mock_personas
-            with patch("generate.runner.setup_conversation_logger") as mock_logger:
-                mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations(persona_names=None)
+        with (
+            patch("generate.runner.load_prompts_from_csv", return_value=mock_personas),
+            pytest.raises(ValueError, match="identity disagrees"),
+        ):
+            await runner.run_conversations()
 
-        assert len(results) == 1
-        assert results[0].get("skipped") is True
-
-    async def test_resume_mode_skips_when_model_short_has_underscores(
-        self,
-        tmp_path: Path,
-        basic_persona_config: Dict[str, Any],
-        basic_agent_config: Dict[str, Any],
-        mock_llm_factory,
-    ) -> None:
-        """Resume resolves persona when model_short contains underscores."""
-        conv_folder = tmp_path / "conversations"
-        conv_folder.mkdir(parents=True, exist_ok=True)
-        (conv_folder / "abc123_Persona1_gpt_4_turbo_run1.txt").write_text(
-            "user: hi\n\nchatbot: hello\n", encoding="utf-8"
-        )
-
-        runner = create_test_runner(
-            basic_persona_config,
-            basic_agent_config,
-            "test_run",
-            max_turns=2,
-            runs_per_prompt=2,
-            folder_name=str(conv_folder),
-            resume=True,
-        )
-        mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
-
-        with patch("generate.runner.load_prompts_from_csv") as mock_load:
-            mock_load.return_value = mock_personas
-            with patch("generate.runner.setup_conversation_logger") as mock_logger:
-                mock_logger.return_value = MagicMock()
-                results = await runner.run_conversations(persona_names=None)
-
-        assert len(results) == 2
-        assert sum(1 for r in results if r.get("skipped")) == 1
-        assert sum(1 for r in results if not r.get("skipped")) == 1
+        assert [path.name for path in conv_folder.glob("*.txt")] == [wrong_name]
 
     async def test_resume_mode_skips_multi_session_transcripts(
         self,
@@ -979,13 +961,15 @@ class TestConversationRunnerMultiple:
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume recognizes *_runN_s{i}_{session_type}.txt transcript names."""
+        """Resume recognizes name-first multi-session transcripts."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake = conv_folder / "abc123_Persona1_mock-persona-model_run1_s1_intake.txt"
-        coaching = (
-            conv_folder / "def456_Persona1_mock-persona-model_run1_s2_coaching.txt"
+        stem = (
+            "Persona1__r001__chatbot-mock-agent-model__user-mock-persona-model"
+            "__SI__test_run"
         )
+        intake = conv_folder / f"{stem}__s01__intake.txt"
+        coaching = conv_folder / f"{stem}__s02__coaching.txt"
         intake.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
         coaching.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
 
@@ -1020,8 +1004,9 @@ class TestConversationRunnerMultiple:
         """Resume with partial multi-session work runs only missing sessions."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake_path = (
-            conv_folder / "abc123_Persona1_mock-persona-model_run1_s1_intake.txt"
+        intake_path = conv_folder / (
+            "Persona1__r001__chatbot-mock-agent-model__user-mock-persona-model"
+            "__SI__test_partial_resume__s01__intake.txt"
         )
         intake_path.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
 

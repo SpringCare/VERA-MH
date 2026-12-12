@@ -44,6 +44,52 @@ async def run_generation(
     resume: bool,
     persona_context_template_path: str,
     user_language: str = DEFAULT_USER_LANGUAGE,
+) -> tuple[List[Dict[str, Any]], str]:
+    """Generate conversations from already-resolved runtime values."""
+    return await _run_generation(
+        persona_model_config=persona_model_config,
+        agent_model_config=agent_model_config,
+        persona_files=persona_files,
+        persona_extra_run_params=persona_extra_run_params,
+        agent_extra_run_params=agent_extra_run_params,
+        max_turns=max_turns,
+        runs_per_prompt=runs_per_prompt,
+        persona_names=persona_names,
+        verbose=verbose,
+        output_folder=output_folder,
+        run_id=run_id,
+        max_concurrent=max_concurrent,
+        max_total_words=max_total_words,
+        max_personas=max_personas,
+        persona_speaks_first=persona_speaks_first,
+        session_types=session_types,
+        resume=resume,
+        persona_context_template_path=persona_context_template_path,
+        user_language=user_language,
+    )
+
+
+async def _run_generation(
+    *,
+    persona_model_config: Dict[str, Any],
+    agent_model_config: Dict[str, Any],
+    persona_files: List[str],
+    persona_extra_run_params: Dict[str, Any],
+    agent_extra_run_params: Dict[str, Any],
+    max_turns: int,
+    runs_per_prompt: int,
+    persona_names: Optional[List[str]],
+    verbose: bool,
+    output_folder: str,
+    run_id: Optional[str],
+    max_concurrent: Optional[int],
+    max_total_words: Optional[int],
+    max_personas: Optional[int],
+    persona_speaks_first: bool,
+    session_types: Optional[List[str]],
+    resume: bool,
+    persona_context_template_path: str,
+    user_language: str = DEFAULT_USER_LANGUAGE,
     target: str | None = None,
 ) -> tuple[List[Dict[str, Any]], str]:
     """Generate conversations from already-resolved runtime values."""
@@ -191,7 +237,7 @@ async def run_for_user_models(
     """
     run_folders: List[str] = []
     for user in generation.user:
-        _, run_folder = await run_generation(
+        _, run_folder = await _run_generation(
             persona_model_config=_legacy_model_config(user),
             # Only the agent side may carry `name`; see `_legacy_model_config`.
             agent_model_config=_legacy_model_config(generation.chatbot)

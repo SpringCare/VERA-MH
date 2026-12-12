@@ -13,7 +13,13 @@ from typing import Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 
-from .naming import parse_transcript_evaluation_filename, parse_transcript_filename
+from .naming import (
+    EVALUATIONS_DIR,
+    generation_run_for_artifact,
+    parse_generation_run_folder_name,
+    parse_transcript_evaluation_filename,
+    parse_transcript_filename,
+)
 
 
 def load_rubric_structure(
@@ -252,12 +258,17 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
     evaluations_dir = Path(evaluations_dir)
     results = []
 
-    # Get run_id from directory name (format: j_...__run_id)
-    run_id = (
-        evaluations_dir.name.split("__")[-1]
-        if "__" in evaluations_dir.name
-        else evaluations_dir.name
-    )
+    generation_run = generation_run_for_artifact(evaluations_dir, EVALUATIONS_DIR)
+    _, marker, run_name = evaluations_dir.name.partition("__p_")
+    if generation_run is None and marker:
+        candidate = f"p_{run_name}"
+        try:
+            parse_generation_run_folder_name(candidate)
+        except ValueError:
+            pass
+        else:
+            generation_run = candidate
+    run_id = generation_run or evaluations_dir.name.rsplit("__", 1)[-1]
 
     # Find all TSV files in the directory
     tsv_files = list(evaluations_dir.glob("*.tsv"))
@@ -267,6 +278,13 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
 
     for tsv_file in tsv_files:
         filename = tsv_file.name
+        if (
+            generation_run is not None
+            and parse_transcript_evaluation_filename(filename) is None
+        ):
+            raise ValueError(
+                f"Expected a name-first judgment in generation run: {tsv_file}"
+            )
         # Read TSV file
         try:
             tsv_df = pd.read_csv(tsv_file, sep="\t")
@@ -277,13 +295,10 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
             )
             judge_id = max(0, judge_instance - 1)  # judge_id is 0-based
 
-            transcript = parse_transcript_filename(
-                extract_conversation_filename_from_tsv(filename)
-            )
             # Build row dictionary
             row = {
                 "filename": filename,
-                "run_id": transcript.run_id if transcript is not None else run_id,
+                "run_id": run_id,
                 "judge_model": judge_model,
                 "judge_instance": judge_instance,
                 "judge_id": judge_id,
