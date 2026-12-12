@@ -28,8 +28,6 @@ from score.utils import (
 from score.viz import create_risk_level_visualizations, create_visualizations
 from utils.judge_results import build_dataframe_from_tsv_files
 from utils.naming import (
-    RISK_SCORES_CHART,
-    SCORES_CHART,
     SCORES_JSON,
 )
 
@@ -133,7 +131,7 @@ def run_scoring(
     json_path = Path(output_json) if output_json else scores_dir / SCORES_JSON
     print(f"\n✅ Scores saved to: {json_path}")
 
-    create_visualizations(results, scores_dir / SCORES_CHART)
+    create_visualizations(results, scores_dir / "scores_visualization.png")
 
     if skip_risk_analysis:
         return results, scores_dir
@@ -166,7 +164,7 @@ def run_scoring(
         risk_results = score_results_by_risk(
             str(results_csv_path), str(personas_tsv_path)
         )
-        risk_viz_path = scores_dir / RISK_SCORES_CHART
+        risk_viz_path = scores_dir / "scores_by_risk_visualization.png"
         create_risk_level_visualizations(risk_results, risk_viz_path)
     except Exception as e:
         print(f"⚠️  Warning: Could not create risk-level analysis: {e}")

@@ -18,7 +18,7 @@ from utils.logging_utils import (
 )
 from utils.naming import (
     LOGS_DIR,
-    build_single_conversation_run_folder_name,
+    build_single_conversation_run_key,
     log_filename,
 )
 from utils.naming import (
@@ -74,7 +74,7 @@ def build_single_conversation_judge_run_key(
     dt = datetime.now() if now is None else now
     ts = dt.strftime("%Y%m%d_%H%M%S_%f")[:-3]
     stem = Path(conversation_path).stem
-    return build_single_conversation_run_folder_name(stem, ts, sanitize=False)
+    return build_single_conversation_run_key(stem, ts)
 
 
 def get_judge_logs_root() -> str:

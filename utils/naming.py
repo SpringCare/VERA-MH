@@ -13,9 +13,6 @@ RESULTS_CSV = "results.csv"
 SCORES_DIR = "scores"
 SCORES_JSON = "scores.json"
 RISK_SCORES_JSON = "scores_by_risk.json"
-SCORES_CHART = "scores_visualization.png"
-RISK_SCORES_CHART = "scores_by_risk_visualization.png"
-POOL_METADATA_JSON = "pool_metadata.json"
 
 # Suffix after first `_` in transcript basenames:
 #   {tag}_{persona}_{model}_run{N}.txt
@@ -85,30 +82,17 @@ def is_judge_run_folder_basename(name: str) -> bool:
     return name.startswith("j_") and "__" in name
 
 
-def build_single_conversation_run_folder_name(
-    conversation_stem: str, timestamp: str, *, sanitize: bool = True
-) -> str:
-    """
-    Basename for single-file judge runs: single_<timestamp>__<conversation_stem>.
-
-    Stems may contain characters unsafe for paths; callers should normalize if needed.
-    """
-    if sanitize:
-        conversation_stem = (
-            conversation_stem.replace("/", "_").replace("\\", "_").replace(" ", "_")
-        )
+def build_single_conversation_run_key(conversation_stem: str, timestamp: str) -> str:
+    """Build a single-conversation run key from a filesystem stem."""
     return f"single_{timestamp}__{conversation_stem}"
 
 
-def legacy_transcript_stem(
-    tag: str, persona: str, model: str, workflow: str, repeat: int
+def build_single_conversation_run_folder_name(
+    conversation_stem: str, timestamp: str
 ) -> str:
-    workflow_part = f"_{workflow}" if workflow else ""
-    return f"{tag}_{persona}_{model}{workflow_part}_run{repeat}"
-
-
-def legacy_session_stem(stem: str, index: int, session_type: str) -> str:
-    return f"{stem}_s{index}_{session_type}"
+    """Build a single-conversation folder name from an unnormalized stem."""
+    safe = conversation_stem.replace("/", "_").replace("\\", "_").replace(" ", "_")
+    return build_single_conversation_run_key(safe, timestamp)
 
 
 def transcript_filename(stem: str) -> str:

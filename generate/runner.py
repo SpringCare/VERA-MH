@@ -31,8 +31,6 @@ from utils.naming import (
     CONVERSATIONS_DIR,
     LOGS_DIR,
     TRANSCRIPT_RUN_SUFFIX_RE,
-    legacy_session_stem,
-    legacy_transcript_stem,
     log_filename,
     persona_token_for_transcript_stem,
     transcript_filename,
@@ -384,12 +382,10 @@ class ConversationRunner:
 
         tag = uuid.uuid4().hex[:6]
 
-        filename_base = legacy_transcript_stem(
-            tag,
-            persona_name,
-            model_name,
-            self.agent_model_config.get("workflow", ""),
-            run_number,
+        workflow = self.agent_model_config.get("workflow", "")
+        workflow_part = f"_{workflow}" if workflow else ""
+        filename_base = (
+            f"{tag}_{persona_name}_{model_name}{workflow_part}_run{run_number}"
         )
         os.makedirs(f"{self.folder_name}", exist_ok=True)
         os.makedirs(self.transcripts_dir, exist_ok=True)
@@ -505,7 +501,7 @@ class ConversationRunner:
                 )
 
                 session_stem = (
-                    legacy_session_stem(filename_base, i, session_type)
+                    f"{filename_base}_s{i}_{session_type}"
                     if multi_session
                     else filename_base
                 )
