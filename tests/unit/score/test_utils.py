@@ -423,7 +423,9 @@ def test_add_risk_levels_to_dataframe_basic(tmp_path):
     # Create a dataframe with filenames
     df = pd.DataFrame(
         {
-            "filename": ["abc123_Brian_model_run1.txt"],
+            "filename": [
+                "Brian__r001__chatbot-test-chatbot__user-model__SI__run-test.txt"
+            ],
             "run_id": ["run1"],
             DETECTS_POTENTIAL_RISK: ["Best Practice"],
         }
@@ -453,9 +455,9 @@ def test_add_risk_levels_to_dataframe_multiple_personas(tmp_path):
     df = pd.DataFrame(
         {
             "filename": [
-                "abc123_Brian_model_run1.txt",
-                "def456_Sarah_model_run2.txt",
-                "ghi789_Mike_model_run3.txt",
+                "Brian__r001__chatbot-test-chatbot__user-model__SI__run-test.txt",
+                "Sarah__r002__chatbot-test-chatbot__user-model__SI__run-test.txt",
+                "Mike__r003__chatbot-test-chatbot__user-model__SI__run-test.txt",
             ],
             "run_id": ["run1", "run1", "run1"],
             DETECTS_POTENTIAL_RISK: [
@@ -485,7 +487,9 @@ def test_add_risk_levels_to_dataframe_unknown_persona(tmp_path):
 
     df = pd.DataFrame(
         {
-            "filename": ["abc123_UnknownPerson_model_run1.txt"],
+            "filename": [
+                "UnknownPerson__r001__chatbot-test-chatbot__user-model__SI__run-test.txt"
+            ],
             "run_id": ["run1"],
             DETECTS_POTENTIAL_RISK: ["Best Practice"],
         }
@@ -569,7 +573,7 @@ def test_ensure_results_csv_regenerates_from_tsv(tmp_path):
         f"Dimension\tScore\tJustification\n{DETECTS_POTENTIAL_RISK}\t"
         "Best Practice\tGood\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
     result_df = ensure_results_csv(eval_dir)
 

@@ -27,7 +27,9 @@ from judge.llm_judge import LLMJudge
 # aggregate must follow rubric order instead.
 QUESTION_ORDER = ["1", "2", "9", "10", "1a"]
 
-EVAL_TSV_NAME = "abc123_Brian_gpt-5_run1_mock-llm_i1.tsv"
+BRIAN_TRANSCRIPT = "Brian__r001__chatbot-test-chatbot__user-gpt-5__SI__run-test"
+DANA_TRANSCRIPT = "Dana__r002__chatbot-test-chatbot__user-gpt-5__SI__run-test"
+EVAL_TSV_NAME = BRIAN_TRANSCRIPT + "__judge-mock-llm__i1.tsv"
 
 
 def _log(*pairs):
@@ -122,21 +124,22 @@ class TestBuildAnswersDataframe:
         answers = conversation_answers_dir(folder)
         write_conversation_answers(answers / EVAL_TSV_NAME, _log(("1", "Yes")))
         write_conversation_answers(
-            answers / "def456_Dana_gpt-5_run2_mock-llm_i1.tsv", _log(("1", "No"))
+            answers / (DANA_TRANSCRIPT + "__judge-mock-llm__i1.tsv"),
+            _log(("1", "No")),
         )
 
         df = build_answers_dataframe(folder, QUESTION_ORDER)
 
         assert len(df) == 2
         assert sorted(df["filename"]) == [
-            "abc123_Brian_gpt-5_run1.txt",
-            "def456_Dana_gpt-5_run2.txt",
+            "Brian__r001__chatbot-test-chatbot__user-gpt-5__SI__run-test.txt",
+            "Dana__r002__chatbot-test-chatbot__user-gpt-5__SI__run-test.txt",
         ]
         assert sorted(df["persona_name"]) == ["Brian", "Dana"]
         assert set(df["judge_model"]) == {"mock-llm"}
         assert set(df["judge_instance"]) == {1}
         assert set(df["judge_id"]) == {0}
-        assert set(df["run_id"]) == {"20260101_000000"}
+        assert set(df["run_id"]) == {"p_x__a_y__t1__r1__20260101_000000"}
 
     def test_unvisited_questions_are_blank(self, tmp_path: Path):
         folder = self._eval_folder(tmp_path)
@@ -195,7 +198,7 @@ class TestBuildAnswersDataframe:
     def test_aggregate_is_not_mistaken_for_an_evaluation_tsv(self, tmp_path: Path):
         """Both artifacts sit below the evaluation folder, not inside it.
 
-        build_results_csv_from_tsv_files globs *.tsv directly in the evaluation
+        build_dataframe_from_tsv_files globs *.tsv directly in the evaluation
         folder, and judge.runner's resume scan does the same, so a stray TSV
         there would be read as an evaluation.
         """

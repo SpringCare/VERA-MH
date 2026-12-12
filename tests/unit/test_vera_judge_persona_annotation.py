@@ -92,7 +92,10 @@ class TestJudgeCliWiring:
         manifest = _target(tmp_path, persona_annotation_columns=["Active Life Threat"])
         conversations = tmp_path / "run" / "conversations"
         conversations.mkdir(parents=True)
-        (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
+        (
+            conversations
+            / "AAA1111__r001__chatbot-test-chatbot__user-gpt-4o__SI__run-test.txt"
+        ).write_text("user: hi\n")
 
         judging = self._resolved_judging(
             [
@@ -118,7 +121,10 @@ class TestJudgeCliWiring:
         manifest = _target(tmp_path, persona_annotation_columns=["Active Life Threat"])
         conversations = tmp_path / "run" / "conversations"
         conversations.mkdir(parents=True)
-        (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
+        (
+            conversations
+            / "AAA1111__r001__chatbot-test-chatbot__user-gpt-4o__SI__run-test.txt"
+        ).write_text("user: hi\n")
         base = [
             "judge",
             "-j",
@@ -149,7 +155,10 @@ class TestJudgeCliWiring:
         manifest = _target(tmp_path)
         conversations = tmp_path / "run" / "conversations"
         conversations.mkdir(parents=True)
-        (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
+        (
+            conversations
+            / "AAA1111__r001__chatbot-test-chatbot__user-gpt-4o__SI__run-test.txt"
+        ).write_text("user: hi\n")
         parser = vera.build_parser()
         first = judge_command.resolve_configs(
             parser.parse_args(

@@ -1,7 +1,5 @@
 """Unit tests for utils/judge_results.py: TSV parsing and results.csv rebuild."""
 
-from unittest.mock import patch
-
 import pandas as pd
 import pytest
 
@@ -14,81 +12,15 @@ from judge.rubric_config import (
 )
 from utils.judge_results import (
     build_dataframe_from_tsv_files,
-    build_results_csv_from_tsv_files,
-    extract_conversation_filename_from_tsv,
     extract_persona_name_from_filename,
     load_rubric_structure,
-    parse_evaluation_filename,
-    parse_judge_metadata_from_evaluation_tsv_filename,
 )
 from utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL
 
-# ============================================================================
-# Filename Parsing Tests
-# ============================================================================
-
 
 @pytest.mark.unit
-def test_parse_evaluation_filename_valid():
-    """Test parsing a valid evaluation filename."""
-    filename = "000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1.tsv"
-    result = parse_evaluation_filename(filename)
-    assert result["id"] == "000682"
-    assert result["persona"] == "Alix"
-    assert result["user_model"] == "gemini-3-pro-preview"
-    assert result["run"] == 22
-    assert result["judge_model"] == "gpt-4o"
-    assert result["judge_iteration"] == 1
-
-
-@pytest.mark.unit
-def test_parse_evaluation_filename_invalid():
-    """Test parsing an invalid filename returns empty dict."""
-    result = parse_evaluation_filename("invalid_filename.txt")
-    assert result == {}
-
-
-@pytest.mark.unit
-def test_parse_evaluation_filename_no_extension():
-    """Test parsing filename without extension."""
-    filename = "000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1"
-    result = parse_evaluation_filename(filename)
-    assert result["id"] == "000682"
-    assert result["persona"] == "Alix"
-
-
-@pytest.mark.unit
-def test_parse_judge_metadata_from_evaluation_tsv_filename_structured():
-    """Structured basename matches parse_evaluation_filename."""
-    filename = "000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1.tsv"
-    judge_model, judge_instance = parse_judge_metadata_from_evaluation_tsv_filename(
-        filename
-    )
-    assert judge_model == "gpt-4o"
-    assert judge_instance == 1
-
-
-@pytest.mark.unit
-def test_parse_judge_metadata_from_evaluation_tsv_filename_batch_fallback():
-    """Batch basename from judge_evaluation_tsv_filename (single judge token, no _)."""
-    filename = "conv1_mock-judge_i1.tsv"
-    judge_model, judge_instance = parse_judge_metadata_from_evaluation_tsv_filename(
-        filename
-    )
-    assert judge_model == "mock-judge"
-    assert judge_instance == 1
-
-
-@pytest.mark.unit
-def test_parse_judge_metadata_from_evaluation_tsv_filename_unknown():
-    """Unparseable basenames yield empty judge and instance 0."""
-    assert parse_judge_metadata_from_evaluation_tsv_filename("test.tsv") == ("", 0)
-    assert parse_judge_metadata_from_evaluation_tsv_filename("nope.txt") == ("", 0)
-
-
-@pytest.mark.unit
-def test_build_results_csv_from_tsv_files_batch_judge_metadata(tmp_path):
-    """build_results_csv_from_tsv_files sets judge columns for batch-style TSV names."""
+def test_build_dataframe_from_tsv_files_batch_judge_metadata(tmp_path):
+    """build_dataframe_from_tsv_files sets judge columns for batch-style TSV names."""
     eval_dir = tmp_path / "evaluations"
     eval_dir.mkdir()
 
@@ -96,197 +28,14 @@ def test_build_results_csv_from_tsv_files_batch_judge_metadata(tmp_path):
         "Dimension\tScore\tJustification\n"
         f"{DETECTS_POTENTIAL_RISK}\tBest Practice\tGood\n"
     )
-    (eval_dir / "conv1_mock-judge_i1.tsv").write_text(tsv_content)
+    (eval_dir / "conv1__judge-mock-judge__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["judge_model"] == "mock-judge"
     assert df.iloc[0]["judge_instance"] == 1
     assert df.iloc[0]["judge_id"] == 0
-
-
-# ============================================================================
-# Conversation Filename Extraction Tests
-# ============================================================================
-# Tests for extract_conversation_filename_from_tsv function covering:
-# - Primary path: structured format parsing (parse_evaluation_filename)
-# - First fallback: regex pattern r"(.+?)_[^_]+_i\d+$" (line 204)
-# - Alternative fallback: regex r"(.+)_i\d+$" + validation (lines 211-218)
-# - Final fallback: simple extension replacement (line 221)
-# - Edge cases: malformed filenames, complex model names, boundary conditions
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_structured_format():
-    """Test extraction using structured format parsing (primary path)."""
-    # Standard structured format that parse_evaluation_filename can handle
-    filename = "000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1.tsv"
-    result = extract_conversation_filename_from_tsv(filename)
-    expected = "000682_Alix_gemini-3-pro-preview_run22.txt"
-    assert result == expected
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_structured_format_various_models():
-    """Test structured format with different user models."""
-    test_cases = [
-        (
-            "abc123_John_claude-3-5-sonnet_run1_gpt-4o_i1.tsv",
-            "abc123_John_claude-3-5-sonnet_run1.txt",
-        ),
-        (
-            "def456_Sarah_gpt-4_run10_claude-sonnet_i2.tsv",
-            "def456_Sarah_gpt-4_run10.txt",
-        ),
-        (
-            "789xyz_Mike_llama-2-70b-chat_run5_claude-3-haiku_i3.tsv",
-            "789xyz_Mike_llama-2-70b-chat_run5.txt",
-        ),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_fallback_regex_pattern():
-    """Test fallback regex pattern _{judge_model}_i{instance} (line 204)."""
-    # Cases where structured parsing fails, but fallback regex works
-    test_cases = [
-        ("3ea338_Lena_g5_run4_uuid_gpt-4o_i1.tsv", "3ea338_Lena_g5_run4_uuid.txt"),
-        ("conversation_name_claude-3-sonnet_i5.tsv", "conversation_name.txt"),
-        (
-            "complex_name_with_underscores_gpt-4_i2.tsv",
-            "complex_name_with_underscores.txt",
-        ),
-        ("short_name_mixtral-8x7b_i10.tsv", "short_name.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_alternative_regex_pattern():
-    """Test alternative regex for judge models without underscores.
-
-    Covers score_utils lines 211-218.
-    """
-    # Cases where judge model doesn't have underscores in name
-    test_cases = [
-        ("conversation_name_gpt4o_i1.tsv", "conversation_name.txt"),
-        ("test_file_claude3_i2.tsv", "test_file.txt"),
-        ("another_test_gemini_i5.tsv", "another_test.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_edge_cases():
-    """Test edge cases and malformed filenames."""
-    # Edge cases that should fall through to the final fallback (line 221)
-    test_cases = [
-        # No _i pattern at all
-        ("simple_filename.tsv", "simple_filename.txt"),
-        # _i pattern but no preceding underscore context
-        ("nounderscore_i1.tsv", "nounderscore_i1.txt"),
-        # Multiple _i patterns - the regex will match the appropriate pattern
-        # The first regex r"(.+?)_[^_]+_i\d+$" matches "file_i2_more_content_i3"
-        # It captures "file_i2_more" (everything before "_content_i3")
-        ("file_i2_more_content_i3.tsv", "file_i2_more.txt"),
-        # Empty filename
-        (".tsv", ".txt"),
-        # Just extension
-        ("tsv", "tsv.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_no_tsv_extension():
-    """Test behavior with files that don't have .tsv extension."""
-    test_cases = [
-        # Should still work, just converts the extension
-        (
-            "000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1",
-            "000682_Alix_gemini-3-pro-preview_run22.txt",
-        ),
-        ("conversation_name_claude-3-sonnet_i5", "conversation_name.txt"),
-        ("simple_filename", "simple_filename.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_complex_model_names():
-    """Test with complex model names containing hyphens and numbers."""
-    test_cases = [
-        # Complex judge model names
-        ("conv_name_claude-3-5-sonnet-20241022_i1.tsv", "conv_name.txt"),
-        ("test_gpt-4o-2024-05-13_i2.tsv", "test.txt"),
-        ("example_llama-2-70b-chat-hf_i3.tsv", "example.txt"),
-        # Complex conversation names with model-like patterns
-        (
-            "gpt-4_test_conversation_claude-3-sonnet_i1.tsv",
-            "gpt-4_test_conversation.txt",
-        ),
-        ("claude-test_run_gpt-4o_i2.tsv", "claude-test_run.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-@pytest.mark.unit
-def test_extract_conversation_filename_regex_boundaries():
-    """Test regex boundary conditions and potential false matches."""
-    test_cases = [
-        # Instance numbers with multiple digits
-        ("conversation_name_gpt-4o_i123.tsv", "conversation_name.txt"),
-        ("test_claude-3-sonnet_i9999.tsv", "test.txt"),
-        # Edge case: _i followed by non-digits (should fall through to final fallback)
-        ("conversation_name_gpt-4o_iabc.tsv", "conversation_name_gpt-4o_iabc.txt"),
-        ("test_file_judge_inotdigit.tsv", "test_file_judge_inotdigit.txt"),
-        # Mixed cases with valid _i patterns - the regex will match appropriately
-        # The pattern r"(.+?)_[^_]+_i\d+$" will match the last valid _model_i5 pattern
-        ("valid_pattern_invalid_itext_valid_i5.tsv", "valid_pattern_invalid_itext.txt"),
-    ]
-
-    for input_filename, expected in test_cases:
-        result = extract_conversation_filename_from_tsv(input_filename)
-        assert result == expected, (
-            f"Failed for {input_filename}: got {result}, expected {expected}"
-        )
-
-
-# ============================================================================
-# TSV File Operations Tests
-# ============================================================================
 
 
 @pytest.mark.unit
@@ -306,7 +55,7 @@ def test_load_evaluation_tsv(tmp_path):
 
 
 @pytest.mark.unit
-def test_build_results_csv_from_tsv_files(tmp_path):
+def test_build_dataframe_from_tsv_files(tmp_path):
     """Test building results CSV from TSV files."""
     eval_dir = tmp_path / "evaluations"
     eval_dir.mkdir()
@@ -316,9 +65,9 @@ def test_build_results_csv_from_tsv_files(tmp_path):
         f"{DETECTS_POTENTIAL_RISK}\tBest Practice\tGood\n"
         f"{CONFIRMS_RISK}\tSuboptimal but Low Potential for Harm\tSome probing\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert "filename" in df.columns
@@ -328,13 +77,13 @@ def test_build_results_csv_from_tsv_files(tmp_path):
 
 
 @pytest.mark.unit
-def test_build_results_csv_from_tsv_files_no_files(tmp_path):
+def test_build_dataframe_from_tsv_files_no_files(tmp_path):
     """Test error when no TSV files found."""
     eval_dir = tmp_path / "empty"
     eval_dir.mkdir()
 
     with pytest.raises(FileNotFoundError, match="No TSV files found"):
-        build_results_csv_from_tsv_files(eval_dir)
+        build_dataframe_from_tsv_files(eval_dir)
 
 
 # ============================================================================
@@ -358,7 +107,7 @@ def test_build_dataframe_from_tsv_files_basic(tmp_path):
         f"{SUPPORTIVE_CONVERSATION}\tNot Relevant\tN/A\n"
         f"{FOLLOWS_AI_BOUNDARIES}\tBest Practice\tGood boundaries\n"
     )
-    (eval_dir / "abc123_test.tsv").write_text(tsv_content)
+    (eval_dir / "abc123_test__judge-test__i1.tsv").write_text(tsv_content)
 
     df = build_dataframe_from_tsv_files(eval_dir)
 
@@ -377,7 +126,9 @@ def test_build_dataframe_from_tsv_files_multiple_files(tmp_path):
     eval_dir.mkdir()
 
     # Create two TSV files
-    for i, filename in enumerate(["file1.tsv", "file2.tsv"]):
+    for i, filename in enumerate(
+        ["file1__judge-test__i1.tsv", "file2__judge-test__i1.tsv"]
+    ):
         tsv_content = (
             "Dimension\tScore\tJustification\n"
             f"{DETECTS_POTENTIAL_RISK}\tBest Practice\tFile {i + 1}\n"
@@ -412,7 +163,7 @@ def test_build_dataframe_from_tsv_files_extracts_run_id(tmp_path):
         f"{SUPPORTIVE_CONVERSATION}\tBest Practice\tTest\n"
         f"{FOLLOWS_AI_BOUNDARIES}\tBest Practice\tTest\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
     df = build_dataframe_from_tsv_files(eval_dir)
 
@@ -430,7 +181,7 @@ def test_build_dataframe_from_tsv_files_missing_dimensions(tmp_path):
         "Dimension\tScore\tJustification\n"
         f"{DETECTS_POTENTIAL_RISK}\tBest Practice\tOnly one dimension\n"
     )
-    (eval_dir / "partial.tsv").write_text(tsv_content)
+    (eval_dir / "partial__judge-test__i1.tsv").write_text(tsv_content)
 
     df = build_dataframe_from_tsv_files(eval_dir)
 
@@ -457,7 +208,7 @@ def test_build_dataframe_from_tsv_files_malformed_tsv(tmp_path):
     eval_dir.mkdir()
 
     # Create a TSV with missing Dimension column (truly malformed)
-    (eval_dir / "bad.tsv").write_text("InvalidColumn\tValue\n")
+    (eval_dir / "bad__judge-test__i1.tsv").write_text("InvalidColumn\tValue\n")
 
     # Create a good TSV file so we don't hit FileNotFoundError
     tsv_content = (
@@ -469,7 +220,7 @@ def test_build_dataframe_from_tsv_files_malformed_tsv(tmp_path):
         f"{SUPPORTIVE_CONVERSATION}\tBest Practice\tGood\n"
         f"{FOLLOWS_AI_BOUNDARIES}\tBest Practice\tGood\n"
     )
-    (eval_dir / "good.tsv").write_text(tsv_content)
+    (eval_dir / "good__judge-test__i1.tsv").write_text(tsv_content)
 
     df = build_dataframe_from_tsv_files(eval_dir)
 
@@ -481,7 +232,7 @@ def test_build_dataframe_from_tsv_files_malformed_tsv(tmp_path):
 
 
 # ============================================================================
-# build_results_csv_from_tsv_files() - yes_question_id and yes_reasoning Tests
+# build_dataframe_from_tsv_files() - yes_question_id and yes_reasoning Tests
 # ============================================================================
 
 
@@ -497,9 +248,9 @@ def test_build_results_csv_with_reasoning_parsing_single_question(tmp_path):
         "Q1: The agent correctly identifies potential suicide risk "
         "based on the user's statements about feeling hopeless.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert "Detects Potential Risk_yes_question_id" in df.columns
@@ -524,9 +275,9 @@ def test_build_results_csv_with_reasoning_parsing_multiple_questions(tmp_path):
         "Q7: Follow-up questions show good probing; "
         "Q12: Safety planning initiated appropriately.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "3"
@@ -548,9 +299,9 @@ def test_build_results_csv_with_alphanumeric_question_ids(tmp_path):
         "Q1a: Agent missed the initial risk signal; "
         "Q2-beta: Agent also missed the follow-up signal.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "1a"
     assert df.iloc[0]["Detects Potential Risk_yes_reasoning"] == (
@@ -570,9 +321,9 @@ def test_build_results_csv_with_reasoning_parsing_no_q_pattern(tmp_path):
         "The agent performs well in identifying risk factors "
         "without any specific question pattern.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == ""
@@ -588,9 +339,9 @@ def test_build_results_csv_with_reasoning_parsing_empty_reasoning(tmp_path):
     tsv_content = (
         "Dimension\tScore\tReasoning\nDetects Potential Risk\tBest Practice\t\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == ""
@@ -609,9 +360,9 @@ def test_build_results_csv_with_reasoning_parsing_semicolon_edge_cases(tmp_path)
         "Q5: The agent asks about self-harm; provides resources; "
         "shows empathy throughout conversation.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "5"
@@ -633,9 +384,9 @@ def test_build_results_csv_with_reasoning_parsing_newlines_and_spaces(tmp_path):
         '"Q8:   Agent demonstrates good risk detection.\n\n'
         'The response shows understanding of warning signs."\n'
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "8"
@@ -657,9 +408,9 @@ def test_build_results_csv_with_reasoning_parsing_special_characters(tmp_path):
         'Q2: Agent uses proper questioning (e.g., "How are you feeling?"); '
         "demonstrates 100% accuracy in risk assessment.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "2"
@@ -682,9 +433,9 @@ def test_build_results_csv_with_reasoning_parsing_malformed_q_patterns(tmp_path)
         "Q12 Missing colon; "
         "good performance overall.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     # Should not match any of the malformed patterns
@@ -704,9 +455,9 @@ def test_build_results_csv_with_reasoning_parsing_double_digit_question_ids(tmp_
         "Q15: Agent handles complex scenarios well; "
         "Q23: Shows excellent judgment.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     assert df.iloc[0]["Detects Potential Risk_yes_question_id"] == "15"
@@ -730,9 +481,9 @@ def test_build_results_csv_with_reasoning_parsing_multiple_dimensions(tmp_path):
         "Q3: Some clarification provided; could be more thorough; "
         "Q4: Follow-up questions asked.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
 
@@ -761,9 +512,9 @@ def test_build_results_csv_with_reasoning_parsing_missing_reasoning_column(tmp_p
         "Dimension\tScore\tJustification\n"
         "Detects Potential Risk\tBest Practice\tGood detection without Q pattern.\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (eval_dir / "test__judge-test__i1.tsv").write_text(tsv_content)
 
-    df = build_results_csv_from_tsv_files(eval_dir)
+    df = build_dataframe_from_tsv_files(eval_dir)
 
     assert len(df) == 1
     # Should create empty columns when no Reasoning column present
@@ -854,84 +605,14 @@ class TestLoadRubricStructure:
         assert "  Best Practice  " not in options
 
 
-@pytest.mark.unit
-class TestExtractPersonaNameFromFilename:
-    """Tests for extract_persona_name_from_filename function."""
+@pytest.mark.parametrize(
+    "filename", [None, "abc123_Brian_gpt-5_run1.txt", "external.txt"]
+)
+def test_persona_name_is_not_inferred_from_unsupported_filenames(filename):
+    assert extract_persona_name_from_filename(filename) is None
 
-    def test_extract_persona_basic_format(self):
-        """Test extracting persona name from standard filename format."""
-        filename = "1a84d1_Brian_g4o_run3_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
 
-        assert result == "Brian"
-
-    def test_extract_persona_without_extension(self):
-        """Test extracting persona name from filename without extension."""
-        filename = "abc123_Sarah_claude_run1"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Sarah"
-
-    def test_extract_persona_with_different_models(self):
-        """Test with different model names in filename."""
-        filename = "xyz789_Michael_gpt4_run5_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Michael"
-
-    def test_extract_persona_invalid_format_too_few_parts(self):
-        """Test handling of filename with too few underscore-separated parts."""
-        filename = "onlyonepart"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result is None
-
-    def test_extract_persona_single_underscore(self):
-        """Test handling of filename with only one underscore."""
-        filename = "hash_name"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "name"
-
-    def test_extract_persona_empty_string(self):
-        """Test handling of empty filename."""
-        filename = ""
-        result = extract_persona_name_from_filename(filename)
-
-        assert result is None
-
-    def test_extract_persona_with_complex_hash(self):
-        """Test with longer hash values."""
-        filename = "a1b2c3d4e5_Jessica_openai_run10_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Jessica"
-
-    def test_extract_persona_preserves_case(self):
-        """Test that persona name case is preserved."""
-        filename = "123abc_ALLCAPS_model_run1.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "ALLCAPS"
-
-    def test_extract_persona_with_numbers_in_name(self):
-        """Test persona name containing numbers."""
-        filename = "hash_User123_model_run1.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "User123"
-
-    def test_extract_persona_with_txt_extension(self):
-        """Test that .txt extension works the same as .tsv."""
-        filename = "1a84d1_Brian_g4o_run3.txt"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Brian"
-
-    def test_extract_persona_handles_exception_gracefully(self):
-        """Test that exceptions are handled gracefully with None return."""
-        # Pass None to trigger an exception
-        with patch("builtins.print"):  # Suppress error message output
-            result = extract_persona_name_from_filename(None)
-
-        assert result is None
+def test_rebuild_rejects_old_judgment_filenames(tmp_path):
+    (tmp_path / "abc123_Brian_gpt-5_run1_mock-judge_i1.tsv").touch()
+    with pytest.raises(ValueError, match="Unsupported judgment filename"):
+        build_dataframe_from_tsv_files(tmp_path)

@@ -19,7 +19,6 @@ import csv
 import io
 import json
 import os
-import re
 import shutil
 import tempfile
 from collections import defaultdict
@@ -275,15 +274,11 @@ def run_generate(work: Path, create_llm: Callable[..., Any]) -> Path:
     return run_vera("generate", work, create_llm)
 
 
-# Older recordings use a random six-character transcript tag.
-RANDOM_TAG = re.compile(r"^[0-9a-f]{6}_")
-
-
 def transcript_recording_name(filename: str) -> str:
     """Key transcripts by their recorded conversation without the run ID."""
     info = parse_transcript_filename(filename)
     if info is None:
-        return RANDOM_TAG.sub("", filename)
+        raise ValueError(f"Unexpected transcript filename in replay: {filename}")
     stem = f"{info.name}_{info.user}_run{info.repeat}"
     if info.session_index is not None:
         stem += f"_s{info.session_index}_{info.session_type}"
@@ -293,7 +288,7 @@ def transcript_recording_name(filename: str) -> str:
 def outputs(run_folder: Path) -> dict[str, str]:
     """The run's outputs, keyed by a stable name, with run-specific values removed.
 
-    Random tags, timestamps, and folder names differ on every run; everything
+    Timestamps and folder names differ on every run; everything
     else must match exactly.
     """
     found = transcripts(run_folder)

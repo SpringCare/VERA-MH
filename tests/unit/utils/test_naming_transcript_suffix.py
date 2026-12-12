@@ -2,15 +2,12 @@
 
 
 def test_name_first_transcript_and_judgment_preserve_original_identity():
-    from utils.judge_results import (
-        extract_conversation_filename_from_tsv,
-        extract_persona_name_from_filename,
-        parse_judge_metadata_from_evaluation_tsv_filename,
-    )
+    from utils.judge_results import extract_persona_name_from_filename
     from utils.naming import (
         TranscriptName,
         build_transcript_stem,
         judge_evaluation_tsv_filename,
+        parse_transcript_evaluation_filename,
         parse_transcript_filename,
         transcript_filename,
     )
@@ -29,9 +26,9 @@ def test_name_first_transcript_and_judgment_preserve_original_identity():
     evaluation = judge_evaluation_tsv_filename(filename, "host/judge_model:v2", 3)
     assert "/" not in filename
     assert parse_transcript_filename(filename) == info
-    assert extract_conversation_filename_from_tsv(evaluation) == filename
-    assert extract_persona_name_from_filename(evaluation) == info.name
-    assert parse_judge_metadata_from_evaluation_tsv_filename(evaluation) == (
+    assert extract_persona_name_from_filename(filename) == info.name
+    assert parse_transcript_evaluation_filename(evaluation) == (
+        filename,
         "host/judge_model:v2",
         3,
     )
@@ -73,3 +70,18 @@ def test_rebuild_keeps_generation_folder_as_run_id(tmp_path):
     rebuilt = build_dataframe_from_tsv_files(evaluation)
     assert rebuilt.loc[0, "run_id"] == run_id
     assert rebuilt.loc[0, "filename"] == name
+
+
+def test_external_transcript_uses_the_same_judgment_format():
+    from utils.naming import (
+        judge_evaluation_tsv_filename,
+        parse_transcript_evaluation_filename,
+    )
+
+    transcript = "external__judge-note.v2.txt"
+    judgment = judge_evaluation_tsv_filename(transcript, "org/Judge_Model", 2)
+    assert parse_transcript_evaluation_filename(judgment) == (
+        transcript,
+        "org/Judge_Model",
+        2,
+    )

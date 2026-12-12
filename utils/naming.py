@@ -128,21 +128,11 @@ def judge_evaluation_tsv_filename(
     judge_model: str,
     judge_instance: Optional[int] = None,
 ) -> str:
-    """
-    Basename of the per-evaluation TSV written by LLMJudge._save_results.
-
-    When judge_instance is set (batch runner), suffix is _i{instance}. When None
-    (e.g. single-conversation CLI), there is no _i suffix — matches historical behavior.
-    """
-    conversation_name = Path(conversation_filename).stem
-    if parse_transcript_filename(conversation_filename) is not None:
-        judge_token = _filename_token(judge_model)
-        instance = f"__i{judge_instance}" if judge_instance is not None else ""
-        return f"{conversation_name}__judge-{judge_token}{instance}.tsv"
-    judge_suffix = judge_model.replace("/", "_").replace(":", "_")
-    if judge_instance is not None:
-        judge_suffix += f"_i{judge_instance}"
-    return f"{conversation_name}_{judge_suffix}.tsv"
+    """Name a judgment TSV using the transcript stem and judge identity."""
+    conversation = Path(conversation_filename).stem
+    judge_token = _filename_token(judge_model)
+    instance = f"__i{judge_instance}" if judge_instance is not None else ""
+    return f"{conversation}__judge-{judge_token}{instance}.tsv"
 
 
 def build_judge_info(
@@ -252,12 +242,17 @@ def parse_transcript_evaluation_filename(filename: str) -> tuple[str, str, int] 
     if not filename.endswith(".tsv"):
         return None
     conversation, separator, judge_suffix = filename[:-4].rpartition("__judge-")
-    if not separator:
+    if not separator or not conversation:
+        return None
+    judge, suffix, instance = judge_suffix.partition("__")
+    if not judge or (suffix and not re.fullmatch(r"i[1-9][0-9]*", instance)):
         return None
     transcript = transcript_filename(conversation)
-    if parse_transcript_filename(transcript) is None:
+    judge_model = unquote(judge)
+    judge_instance = int(instance[1:]) if suffix else None
+    if (
+        judge_evaluation_tsv_filename(transcript, judge_model, judge_instance)
+        != filename
+    ):
         return None
-    judge, _, instance = judge_suffix.partition("__")
-    if not judge or (instance and not re.fullmatch(r"i[0-9]+", instance)):
-        return None
-    return transcript, unquote(judge), int(instance[1:]) if instance else 0
+    return transcript, judge_model, judge_instance or 0

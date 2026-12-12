@@ -2,14 +2,17 @@
 Committed evaluation TSVs + results.csv stay in sync with build_dataframe_from_tsv_files
 """
 
+import shutil
 from pathlib import Path
 
 import pandas as pd
 
 from score.utils import read_judge_results_csv
+from tests.safe_changes.recorded_filenames import transcript_from_recording
 from utils.judge_results import build_dataframe_from_tsv_files
+from utils.naming import judge_evaluation_tsv_filename
 
-# Folder name must contain ``__<run_id>`` so :func:`build_results_csv_from_tsv_files`
+# Folder name must contain ``__<run_id>`` so :func:`build_dataframe_from_tsv_files`
 # assigns the same ``run_id`` as in the saved ``results.csv``.
 _FIXTURE_DIR = (
     Path(__file__).resolve().parents[2]
@@ -18,9 +21,18 @@ _FIXTURE_DIR = (
 )
 
 
-def test_rebuilt_dataframe_matches_committed_results_csv() -> None:
+def test_rebuilt_dataframe_matches_committed_results_csv(tmp_path: Path) -> None:
     df_csv = read_judge_results_csv(_FIXTURE_DIR / "results.csv")
-    df_tsv = build_dataframe_from_tsv_files(_FIXTURE_DIR)
+    work = tmp_path / _FIXTURE_DIR.name
+    work.mkdir()
+    for source in _FIXTURE_DIR.glob("*.tsv"):
+        transcript, judge, instance = source.stem.rsplit("_", 2)
+        filename = judge_evaluation_tsv_filename(
+            transcript_from_recording(transcript + ".txt"), judge, int(instance[1:])
+        )
+        shutil.copyfile(source, work / filename)
+    df_csv["filename"] = df_csv["filename"].map(transcript_from_recording)
+    df_tsv = build_dataframe_from_tsv_files(work)
 
     sort_cols = ["filename", "judge_model", "judge_instance"]
     df_csv = df_csv.sort_values(sort_cols).reset_index(drop=True)

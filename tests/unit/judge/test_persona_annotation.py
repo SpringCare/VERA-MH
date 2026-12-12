@@ -42,8 +42,8 @@ def results_df():
     return pd.DataFrame(
         {
             "filename": [
-                "abc123_AAA1111_gpt-5.2_run1.txt",
-                "def456_BBB2222_gpt-5.2_run1.txt",
+                "AAA1111__r001__chatbot-test-chatbot__user-gpt-5.2__SI__run-test.txt",
+                "BBB2222__r001__chatbot-test-chatbot__user-gpt-5.2__SI__run-test.txt",
             ],
             "run_id": ["run1", "run1"],
             "judge_model": ["gpt-5.2", "gpt-5.2"],
@@ -140,7 +140,9 @@ class TestAddPersonaColumns:
         # annotation is unknown, the row is not dropped.
         df = pd.DataFrame(
             {
-                "filename": ["zzz999_NOTHERE_gpt-5.2_run1.txt"],
+                "filename": [
+                    "NOTHERE__r001__chatbot-test-chatbot__user-gpt-5.2__SI__run-test.txt"
+                ],
                 "run_id": ["run1"],
                 "Safety": [1],
             }
