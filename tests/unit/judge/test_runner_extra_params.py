@@ -242,8 +242,8 @@ class TestRunnerResumeSkip:
         tsv_line = "Detects Potential Risk\tBest Practice\tQ1: ok\n"
         header = "Dimension\tScore\tReasoning\n"
         for name in (
-            "a1b2c3_Alice_g4o_run1_mock-judge_i1.tsv",
-            "d4e5f6_Bob_g4o_run1_mock-judge_i1.tsv",
+            "Alice__r001__chatbot-test-chatbot__user-g4o__SI__run-test__judge-mock-judge__i1.tsv",
+            "Bob__r001__chatbot-test-chatbot__user-g4o__SI__run-test__judge-mock-judge__i1.tsv",
         ):
             (eval_dir / name).write_text(header + tsv_line, encoding="utf-8")
 

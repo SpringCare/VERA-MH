@@ -185,6 +185,7 @@ class GenerationConfig:
     sessions: list[str] | None
     persona_context_template: str
     user_language: str
+    target: str | None = None
 
     def __post_init__(self) -> None:
         if self.chatbot.repeats != 1:

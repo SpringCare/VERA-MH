@@ -166,6 +166,7 @@ def _from_cli(
                 user=models_from_cli(users, getattr(args, "user_params", None)),
                 personas=resolved.personas,
                 persona_context_template=resolved.persona_context_template,
+                target=resolved.name,
                 turns=flag_value(args, "turns", defaults=DEFAULTS),
                 # CLI paths resolve against the working directory, unlike config
                 # paths, which resolve against the repository root.
@@ -227,17 +228,18 @@ def _from_config(
                 user=users,
                 personas=personas,
                 persona_context_template=context,
+                target=target,
                 **behavior,
             ),
         )
-        for personas, context in _persona_sets(config, generation)
+        for personas, context, target in _persona_sets(config, generation)
     ]
 
 
 def _persona_sets(
     config: dict[str, Any], generation: dict[str, Any]
-) -> list[tuple[list[str], str]]:
-    """Resolve a config's persona inputs to one `(persona files, context)` pair
+) -> list[tuple[list[str], str, str | None]]:
+    """Resolve a config's persona inputs to one `(persona files, context, target)` tuple
     per run.
 
     Config states them one of two ways, collapsed here to the same output: a
@@ -260,7 +262,12 @@ def _persona_sets(
     )
     if targets is not None:
         return [
-            (target.personas, target.persona_context_template) for target in targets
+            (
+                target.personas,
+                target.persona_context_template,
+                target.name,
+            )
+            for target in targets
         ]
     return [
         (
@@ -276,6 +283,7 @@ def _persona_sets(
                 ),
                 field="generation.persona_context_template",
             ),
+            None,
         )
     ]
 

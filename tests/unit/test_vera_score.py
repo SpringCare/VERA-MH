@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 import vera
+from tests.safe_changes.recorded_filenames import copy_recorded_results
 from vera_cli import config as cli_config
 from vera_cli import score
 
@@ -25,7 +25,8 @@ def clear_env_config(monkeypatch: pytest.MonkeyPatch) -> None:
 def _evaluation_run(tmp_path: Path) -> Path:
     """Copy the checked-in evaluation fixture so scoring can write beside it."""
     run = tmp_path / "j_haiku_run"
-    shutil.copytree(EVAL_FIXTURE, run)
+    run.mkdir()
+    copy_recorded_results(EVAL_FIXTURE / "results.csv", run / "results.csv")
     return run
 
 

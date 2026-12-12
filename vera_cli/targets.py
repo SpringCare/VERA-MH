@@ -54,6 +54,11 @@ class ResolvedTarget:
     # target that omits it judges exactly as before.
     persona_annotation_columns: list[str] = dataclasses.field(default_factory=list)
 
+    @property
+    def name(self) -> str:
+        """Canonical name of this target bundle."""
+        return Path(self.manifest).resolve().parent.name
+
 
 def target_catalog() -> list[Path]:
     """List every target manifest under `data/`, sorted for stable ordering.

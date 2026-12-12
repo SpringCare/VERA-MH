@@ -200,6 +200,17 @@ def test_target_and_personas_resolve_same_generation_inputs() -> None:
     )
 
 
+def test_relative_manifest_provides_a_canonical_target(tmp_path, monkeypatch):
+    manifest = _write_target(tmp_path / "bundle")
+    monkeypatch.chdir(manifest.parent)
+    args = vera.build_parser().parse_args(
+        ["generate", "-c", "gpt-5", "-u", "claude-sonnet-5", "--target", manifest.name]
+    )
+    [resolved] = generate.resolve_configs(args)
+    assert resolved.generation is not None
+    assert resolved.generation.target == manifest.parent.name
+
+
 def test_cli_defaults_resolve_before_print(capsys: pytest.CaptureFixture) -> None:
     result = vera.main(
         [
@@ -224,7 +235,7 @@ def test_cli_defaults_resolve_before_print(capsys: pytest.CaptureFixture) -> Non
 
 def test_generation_delegates_every_value_to_generate_main() -> None:
     with patch.object(
-        generation_domain, "run_generation", new_callable=AsyncMock
+        generation_domain, "_run_generation", new_callable=AsyncMock
     ) as generate_main:
         generate_main.return_value = ([], "output/generated")
         result = vera.main(
@@ -256,6 +267,7 @@ def test_generation_delegates_every_value_to_generate_main() -> None:
     kwargs = generate_main.await_args.kwargs
     assert kwargs["persona_model_config"] == {"model": "claude-sonnet-5"}
     assert kwargs["agent_model_config"] == {"model": "gpt-5", "name": "gpt-5"}
+    assert kwargs["target"] == "SI"
     assert kwargs["runs_per_prompt"] == 3
     assert kwargs["max_turns"] == 4
     assert kwargs["max_concurrent"] == 2
@@ -275,7 +287,7 @@ def test_generation_delegates_every_value_to_generate_main() -> None:
 def test_each_user_model_gets_one_generate_main_call(tmp_path: Path) -> None:
     manifest = _write_target(tmp_path, persona_count=2)
     with patch.object(
-        generation_domain, "run_generation", new_callable=AsyncMock
+        generation_domain, "_run_generation", new_callable=AsyncMock
     ) as generate_main:
         generate_main.return_value = ([], "output/generated")
         vera.main(
@@ -455,7 +467,7 @@ def test_incomplete_target_fails_before_dispatch(tmp_path: Path) -> None:
 
     with (
         patch.object(
-            generation_domain, "run_generation", new_callable=AsyncMock
+            generation_domain, "_run_generation", new_callable=AsyncMock
         ) as runner,
         pytest.raises(SystemExit) as error,
     ):
@@ -538,7 +550,7 @@ def test_into_continues_an_existing_run_folder(tmp_path: Path) -> None:
     run_folder = tmp_path / "p_user__a_bot__t5__r1"
     run_folder.mkdir()
     with patch.object(
-        generation_domain, "run_generation", new_callable=AsyncMock
+        generation_domain, "_run_generation", new_callable=AsyncMock
     ) as generate_main:
         generate_main.return_value = ([], "output/generated")
         result = vera.main(
@@ -614,7 +626,7 @@ def test_into_is_invocation_only_so_it_may_accompany_config(tmp_path: Path) -> N
     run_folder.mkdir()
     config = _write_config(tmp_path, _generation_config())
     with patch.object(
-        generation_domain, "run_generation", new_callable=AsyncMock
+        generation_domain, "_run_generation", new_callable=AsyncMock
     ) as generate_main:
         generate_main.return_value = ([], "output/generated")
         result = vera.main(

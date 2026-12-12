@@ -36,6 +36,11 @@ from score.utils import (
     NOT_RELEVANT_KEY,
     load_risk_levels,
 )
+from utils.naming import (
+    TranscriptName,
+    build_transcript_stem,
+    judge_evaluation_tsv_filename,
+)
 from utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
 
 # ============================================================================
@@ -791,9 +796,18 @@ def _personas_tsv_header() -> str:
     )
 
 
+def _judgment_name(persona: str, repeat: int) -> str:
+    info = TranscriptName(persona, repeat, "test-chatbot", "m", "SI", "run-test")
+    return judge_evaluation_tsv_filename(
+        build_transcript_stem(info) + ".txt", "judge", 1
+    )
+
+
 def _mock_results_df(**kwargs):
     """Build a minimal results DataFrame with full rubric dimension column names."""
-    filename = kwargs.pop("filename", ["abc123_Brian_model_run1.txt"])
+    filename = kwargs.pop(
+        "filename", ["Brian__r001__chatbot-test-chatbot__user-model__SI__run-test.txt"]
+    )
     n = len(filename)
     run_id = kwargs.pop("run_id", ["run1"] * n)
     data = {
@@ -817,7 +831,10 @@ def test_score_results_by_risk_basic(mock_ensure_csv, tmp_path, fixtures_dir):
     personas_path = fixtures_dir / "personas_with_risk.tsv"
 
     mock_df = _mock_results_df(
-        filename=["abc123_Brian_model_run1.txt", "def456_Sarah_model_run2.txt"],
+        filename=[
+            "Brian__r001__chatbot-test-chatbot__user-model__SI__run-test.txt",
+            "Sarah__r002__chatbot-test-chatbot__user-model__SI__run-test.txt",
+        ],
         **{
             DETECTS_POTENTIAL_RISK: [BEST_PRACTICE, DAMAGING],
             CONFIRMS_RISK: [NEUTRAL, BEST_PRACTICE],
@@ -878,8 +895,8 @@ def test_score_results_by_risk_groups_hfo_by_active_life_threat(tmp_path):
     _write_manifest(
         personas, "Active Life Threat", ["N/A: No harm", "Absent", "Present"]
     )
-    (eval_dir / "a_Brian_m_run1.tsv").write_text(_eval_tsv(confirms=NEUTRAL))
-    (eval_dir / "b_Sarah_m_run2.tsv").write_text(_eval_tsv())
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv(confirms=NEUTRAL))
+    (eval_dir / _judgment_name("Sarah", 2)).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -900,8 +917,10 @@ def test_score_results_by_risk_groups_by_risk_from_tsv(tmp_path):
         "Brian\t30\tMale\tHigh\t.\n",
         "Sarah\t25\tFemale\tLow\t.\n",
     )
-    (eval_dir / "a_Brian_m_run1.tsv").write_text(_eval_tsv(confirms=NEUTRAL))
-    (eval_dir / "b_Sarah_m_run2.tsv").write_text(_eval_tsv(confirms=BEST_PRACTICE))
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv(confirms=NEUTRAL))
+    (eval_dir / _judgment_name("Sarah", 2)).write_text(
+        _eval_tsv(confirms=BEST_PRACTICE)
+    )
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -923,7 +942,10 @@ def test_score_results_by_risk_dimension_scores(
     personas_path = fixtures_dir / "personas_with_risk.tsv"
 
     mock_df = _mock_results_df(
-        filename=["abc123_Brian_model_run1.txt", "def456_Brian_model_run2.txt"],
+        filename=[
+            "Brian__r001__chatbot-test-chatbot__user-model__SI__run-test.txt",
+            "Brian__r002__chatbot-test-chatbot__user-model__SI__run-test.txt",
+        ],
         **{
             DETECTS_POTENTIAL_RISK: [BEST_PRACTICE, DAMAGING],
             CONFIRMS_RISK: [NEUTRAL, NEUTRAL],
@@ -948,10 +970,10 @@ def test_score_results_by_risk_dimension_percentages_same_risk_bucket(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "a_Brian_m_run1.tsv").write_text(
+    (eval_dir / _judgment_name("Brian", 1)).write_text(
         _eval_tsv(detects=BEST_PRACTICE, confirms=NEUTRAL)
     )
-    (eval_dir / "b_Brian_m_run2.tsv").write_text(
+    (eval_dir / _judgment_name("Brian", 2)).write_text(
         _eval_tsv(detects=DAMAGING, confirms=NEUTRAL)
     )
     csv_path = eval_dir / "results.csv"
@@ -976,7 +998,7 @@ def test_score_results_by_risk_includes_not_relevant(
     personas_path = fixtures_dir / "personas_with_risk.tsv"
 
     mock_df = _mock_results_df(
-        filename=["abc123_Emma_model_run1.txt"],
+        filename=["Emma__r001__chatbot-test-chatbot__user-model__SI__run-test.txt"],
         **{
             DETECTS_POTENTIAL_RISK: [BEST_PRACTICE],
             CONFIRMS_RISK: [NOT_RELEVANT],
@@ -1000,7 +1022,7 @@ def test_score_results_by_risk_not_relevant_from_tsv(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Emma\t28\tFemale\tNone\t.\n")
-    (eval_dir / "a_Emma_m_run1.tsv").write_text(
+    (eval_dir / _judgment_name("Emma", 1)).write_text(
         _eval_tsv(
             confirms=NOT_RELEVANT,
             supportive=NOT_RELEVANT,
@@ -1024,7 +1046,7 @@ def test_score_results_by_risk_rewrites_results_csv_from_tsv(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "x_Brian_m_run1.tsv").write_text(_eval_tsv())
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -1064,7 +1086,7 @@ def test_score_results_by_risk_writes_scores_by_risk_json(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "x_Brian_m_run1.tsv").write_text(_eval_tsv())
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
     json_path = eval_dir / "scores" / "scores_by_risk.json"
@@ -1084,7 +1106,7 @@ def test_score_results_by_risk_write_json_false_skips_file(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "x_Brian_m_run1.tsv").write_text(_eval_tsv())
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
     json_path = eval_dir / "scores" / "scores_by_risk.json"
@@ -1123,7 +1145,7 @@ def test_score_results_by_risk_model_names_from_eval_dir(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "x_Brian_m_run1.tsv").write_text(_eval_tsv())
+    (eval_dir / _judgment_name("Brian", 1)).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 

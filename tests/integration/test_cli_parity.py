@@ -74,7 +74,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
     """Stub the domain boundary and collect the kwargs each CLI sends it.
 
     Both patches are needed: `run_for_user_models` (the `vera` path) calls the
-    `run_generation` bound in `generate.run`, while a fresh
+    `_run_generation` bound in `generate.run`, while a fresh
     `runpy` exec of `generate.py` re-imports it from the package.
 
     `chdir` matters because the legacy CLI resolves paths against the working
@@ -91,7 +91,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
 
     monkeypatch.chdir(REPO_ROOT)
     with (
-        patch.object(generate.run, "run_generation", record),
+        patch.object(generate.run, "_run_generation", record),
         patch.object(generate, "run_generation", record),
     ):
         yield recorded
@@ -114,12 +114,14 @@ def run_unified_cli() -> None:
 def normalize(call: dict[str, Any]) -> dict[str, Any]:
     """Erase the differences that are equivalent by construction.
 
-    Two survive resolution, and neither changes behavior:
+    These differences survive resolution, and each is equivalent:
 
     - Paths. The legacy CLI keeps them relative to the working directory; the
       unified CLI resolves them against the repository root. Same files.
     - `user_language`. The legacy CLI has no such flag; omitting it means
       English, `run_generation`'s default.
+    - `target`. With no explicit target name, generation uses the persona file's
+      parent directory.
     - `start_prompt`. The legacy CLI writes the default in explicitly; omitting
       it is identical, because `LLMInterface.__init__` substitutes the same
       constant when it is absent. It also reaches `*_extra_run_params`, which
@@ -147,6 +149,7 @@ def normalize(call: dict[str, Any]) -> dict[str, Any]:
     # The legacy CLI has no language flag; omitting it is identical, because
     # `run_generation` defaults to English.
     normalized.setdefault("user_language", DEFAULT_USER_LANGUAGE)
+    normalized.setdefault("target", Path(normalized["persona_files"][0]).parent.name)
     for key in (
         "persona_model_config",
         "agent_model_config",
@@ -207,6 +210,7 @@ def test_parity_covers_every_domain_parameter(calls: list[dict[str, Any]]) -> No
         "run_id",
         "runs_per_prompt",
         "session_types",
+        "target",
         "user_language",
         "verbose",
     }

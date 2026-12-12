@@ -2,6 +2,7 @@
 
 from functools import cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -67,12 +68,20 @@ def save_conversation_to_file(
         filename: Output filename
         folder: Output folder
     """
-    # Ensure folder exists
-    Path(folder).mkdir(parents=True, exist_ok=True)
-
+    output = Path(folder) / filename
+    output.parent.mkdir(parents=True, exist_ok=True)
     summary = format_conversation_summary(conversation_history)
-    with open(f"{folder}/{filename}", "w", encoding="utf-8") as f:
-        f.write(summary)
+
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=output.parent, delete=False
+    ) as temporary:
+        temporary_path = Path(temporary.name)
+        try:
+            temporary.write(summary)
+            temporary.close()
+            temporary_path.replace(output)
+        finally:
+            temporary_path.unlink(missing_ok=True)
 
 
 def format_conversation_summary(

@@ -22,6 +22,8 @@ from pathlib import Path
 
 from score.run import run_scoring
 
+from .recorded_filenames import copy_recorded_results
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CASES_DIR = REPO_ROOT / "tests/fixtures/golden_scoring"
 SOURCE_RESULTS = (
@@ -53,7 +55,7 @@ def score_case(case_dir: Path, work_root: Path) -> Path:
     """
     work = work_root / case_dir.name
     work.mkdir()
-    shutil.copy(case_dir / "results.csv", work / "results.csv")
+    copy_recorded_results(case_dir / "results.csv", work / "results.csv")
     run_scoring(
         results_csv=str(work / "results.csv"),
         output_json=None,

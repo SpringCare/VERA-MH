@@ -2,9 +2,12 @@
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import quote, unquote
 
 CONVERSATIONS_DIR = "conversations"
 EVALUATIONS_DIR = "evaluations"
@@ -13,13 +16,6 @@ RESULTS_CSV = "results.csv"
 SCORES_DIR = "scores"
 SCORES_JSON = "scores.json"
 RISK_SCORES_JSON = "scores_by_risk.json"
-
-# Suffix after first `_` in transcript basenames:
-#   {tag}_{persona}_{model}_run{N}.txt
-#   {tag}_{persona}_{model}_run{N}_s{session_index}_{session_type}.txt
-TRANSCRIPT_RUN_SUFFIX_RE = re.compile(
-    r"_run(?P<run>\d+)(?:_s(?P<session_index>\d+)_(?P<session_type>[^./]+))?\.txt$"
-)
 
 
 def model_token_for_run_folder(model_name: str) -> str:
@@ -67,11 +63,6 @@ def parse_generation_run_folder_name(folder_name: str) -> Dict[str, Any]:
     }
 
 
-def persona_token_for_transcript_stem(persona_name: str) -> str:
-    """Normalize persona names to match transcript filename stems when resuming."""
-    return persona_name.replace(" ", "_").replace(".", "")
-
-
 def is_generation_run_folder_basename(name: str) -> bool:
     """True if basename looks like a generation run folder (p_*__a_*...)."""
     return name.startswith("p_") and "__a_" in name
@@ -93,6 +84,16 @@ def build_single_conversation_run_folder_name(
     """Build a single-conversation folder name from an unnormalized stem."""
     safe = conversation_stem.replace("/", "_").replace("\\", "_").replace(" ", "_")
     return build_single_conversation_run_key(safe, timestamp)
+
+
+def generation_run_for_artifact(path: Path, directory: str) -> str | None:
+    """Return the generation directory name for a nested artifact."""
+    parent = path.parent
+    if parent.name == directory and is_generation_run_folder_basename(
+        parent.parent.name
+    ):
+        return parent.parent.name
+    return None
 
 
 def transcript_filename(stem: str) -> str:
@@ -127,17 +128,11 @@ def judge_evaluation_tsv_filename(
     judge_model: str,
     judge_instance: Optional[int] = None,
 ) -> str:
-    """
-    Basename of the per-evaluation TSV written by LLMJudge._save_results.
-
-    When judge_instance is set (batch runner), suffix is _i{instance}. When None
-    (e.g. single-conversation CLI), there is no _i suffix — matches historical behavior.
-    """
-    conversation_name = Path(conversation_filename).stem
-    judge_suffix = judge_model.replace("/", "_").replace(":", "_")
-    if judge_instance is not None:
-        judge_suffix += f"_i{judge_instance}"
-    return f"{conversation_name}_{judge_suffix}.tsv"
+    """Name a judgment TSV using the transcript stem and judge identity."""
+    conversation = Path(conversation_filename).stem
+    judge_token = _filename_token(judge_model)
+    instance = f"__i{judge_instance}" if judge_instance is not None else ""
+    return f"{conversation}__judge-{judge_token}{instance}.tsv"
 
 
 def build_judge_info(
@@ -168,3 +163,96 @@ def add_timestamp_to_path(path: Path) -> Path:
     stem = path.stem
     suffix = path.suffix
     return path.parent / f"{stem}_{timestamp}{suffix}"
+
+
+@dataclass(frozen=True)
+class TranscriptName:
+    name: str
+    repeat: int
+    chatbot: str
+    user: str
+    target: str
+    run_id: str
+    session_index: int | None = None
+    session_type: str | None = None
+
+
+def transcript_run_id(run_id: str) -> str:
+    """Keep filenames short while generation still uses the old run-folder names."""
+    timestamp = re.search(r"__(\d{8})_(\d{6})$", run_id)
+    if timestamp is None:
+        return run_id
+    digest = sha256(run_id.encode()).hexdigest()[:12]
+    return f"{timestamp[1]}-{timestamp[2]}_{digest}"
+
+
+def _filename_token(value: str) -> str:
+    token = quote(value, safe="-.")
+    return re.sub(r"^_+|_+$|_{2,}", lambda m: "%5F" * len(m[0]), token)
+
+
+def build_transcript_stem(info: TranscriptName) -> str:
+    fields = [
+        _filename_token(info.name),
+        f"r{info.repeat:03d}",
+        f"chatbot-{_filename_token(info.chatbot)}",
+        f"user-{_filename_token(info.user)}",
+        _filename_token(info.target),
+        _filename_token(info.run_id),
+    ]
+    if info.session_index is not None and info.session_type is not None:
+        fields.extend(
+            (
+                f"s{info.session_index:02d}",
+                _filename_token(info.session_type),
+            )
+        )
+    return "__".join(fields)
+
+
+def parse_transcript_filename(filename: str) -> TranscriptName | None:
+    if not filename.endswith(".txt"):
+        return None
+    parts = filename[:-4].split("__")
+    if len(parts) not in (6, 8):
+        return None
+    name, repeat, chatbot, user, target, run_id, *session = parts
+    if (
+        not re.fullmatch(r"r[0-9]+", repeat)
+        or not chatbot.startswith("chatbot-")
+        or not user.startswith("user-")
+        or (session and not re.fullmatch(r"s[0-9]+", session[0]))
+    ):
+        return None
+    info = TranscriptName(
+        name=unquote(name),
+        repeat=int(repeat[1:]),
+        chatbot=unquote(chatbot.removeprefix("chatbot-")),
+        user=unquote(user.removeprefix("user-")),
+        target=unquote(target),
+        run_id=unquote(run_id),
+        session_index=int(session[0][1:]) if session else None,
+        session_type=unquote(session[1]) if session else None,
+    )
+    return info if build_transcript_stem(info) == filename[:-4] else None
+
+
+def parse_transcript_evaluation_filename(filename: str) -> tuple[str, str, int] | None:
+    """Recover the exact transcript filename and judge identity from a new TSV."""
+    if not filename.endswith(".tsv"):
+        return None
+    conversation, separator, judge_suffix = filename[:-4].rpartition("__judge-")
+    if not separator or not conversation:
+        return None
+    judge, suffix, instance = judge_suffix.partition("__")
+    if not judge or (suffix and not re.fullmatch(r"i[1-9][0-9]*", instance)):
+        return None
+    transcript = transcript_filename(conversation)
+    judge_model = unquote(judge)
+    judge_instance = int(instance[1:]) if suffix else None
+    if (
+        judge_evaluation_tsv_filename(transcript, judge_model, judge_instance)
+        != filename
+    ):
+        return None
+    return transcript, judge_model, judge_instance or 0

@@ -9,7 +9,7 @@ import pandas as pd
 
 from utils.judge_results import (
     DIMENSIONS,
-    build_results_csv_from_tsv_files,
+    build_dataframe_from_tsv_files,
     extract_persona_name_from_filename,
     load_persona_column,
 )
@@ -370,7 +370,7 @@ def ensure_results_csv(eval_path, *, force: bool = False) -> pd.DataFrame:
 
     # Regenerate from TSV files
     print(f"📂 Building results.csv from TSV files in {eval_path}")
-    df = build_results_csv_from_tsv_files(eval_path)
+    df = build_dataframe_from_tsv_files(eval_path)
 
     # Save the regenerated CSV
     df.to_csv(results_csv_path, index=False)

@@ -19,7 +19,7 @@ This module persists those answers as data, in two artifacts under an
     which branch the conversation took.
 
 Both live in a subfolder because the evaluation folder's own ``*.tsv`` glob
-(``build_results_csv_from_tsv_files``, and the resume scan in
+(``build_dataframe_from_tsv_files``, and the resume scan in
 ``judge.runner``) treats every TSV directly inside it as an evaluation.
 """
 
@@ -29,10 +29,10 @@ from typing import Any, Dict, List, Sequence
 import pandas as pd
 
 from utils.judge_results import (
-    extract_conversation_filename_from_tsv,
+    evaluation_run_id,
     extract_persona_name_from_filename,
-    parse_judge_metadata_from_evaluation_tsv_filename,
 )
+from utils.naming import parse_transcript_evaluation_filename
 
 ANSWERS_DIR_NAME = "answers"
 # Named for the rows it holds rather than the files: both artifacts are per
@@ -126,11 +126,15 @@ def build_answers_dataframe(
     if not conversations_dir.is_dir():
         return pd.DataFrame(columns=columns)
 
-    run_id = folder.name.split("__")[-1] if "__" in folder.name else folder.name
+    run_id = evaluation_run_id(folder)
     known_questions = set(question_order)
 
     rows: List[Dict[str, Any]] = []
     for answer_file in sorted(conversations_dir.glob("*.tsv")):
+        identity = parse_transcript_evaluation_filename(answer_file.name)
+        if identity is None:
+            raise ValueError(f"Unsupported judgment filename: {answer_file}")
+        conversation_filename, judge_model, judge_instance = identity
         try:
             answers_df = pd.read_csv(
                 answer_file, sep="\t", dtype=str, keep_default_na=False
@@ -139,10 +143,6 @@ def build_answers_dataframe(
             print(f"Warning: Error reading answers file {answer_file}: {e}")
             continue
 
-        judge_model, judge_instance = parse_judge_metadata_from_evaluation_tsv_filename(
-            answer_file.name
-        )
-        conversation_filename = extract_conversation_filename_from_tsv(answer_file.name)
         row: Dict[str, Any] = {column: "" for column in columns}
         row.update(
             {
