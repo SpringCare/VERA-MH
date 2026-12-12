@@ -13,6 +13,7 @@ from utils.judge_results import (
     extract_persona_name_from_filename,
     load_persona_column,
 )
+from utils.naming import RESULTS_CSV
 from utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
 
 # ============================================================================
@@ -354,7 +355,7 @@ def ensure_results_csv(eval_path, *, force: bool = False) -> pd.DataFrame:
     from pathlib import Path
 
     eval_path = Path(eval_path)
-    results_csv_path = eval_path / "results.csv"
+    results_csv_path = eval_path / RESULTS_CSV
 
     if not force and results_csv_path.exists():
         try:

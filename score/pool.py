@@ -33,7 +33,15 @@ from score.aggregate import (
 )
 from score.utils import ensure_results_csv, load_risk_levels
 from score.viz import create_risk_level_visualizations, create_visualizations
-from utils.naming import parse_generation_run_folder_name
+from utils.naming import (
+    EVALUATIONS_DIR,
+    RESULTS_CSV,
+    RISK_SCORES_JSON,
+    SCORES_DIR,
+    SCORES_JSON,
+    build_pooled_run_folder_name,
+    parse_generation_run_folder_name,
+)
 
 # ``j_{judge_info}_{timestamp}__p_...`` or ``...__conversations`` (legacy flat layout)
 _JUDGE_EVAL_DIR_HEAD = re.compile(
@@ -62,7 +70,7 @@ def _resolve_eval_input(path: Path) -> Path:
     """
     path = path.resolve()
     if path.is_file():
-        if path.name != "results.csv":
+        if path.name != RESULTS_CSV:
             raise ValueError(f"Expected results.csv or a directory, got: {path}")
         return path.parent
     if not path.is_dir():
@@ -89,7 +97,7 @@ def _generation_folder_for_eval(eval_dir: Path) -> Path | None:
     """
     eval_dir = eval_dir.resolve()
     parent = eval_dir.parent
-    if parent.name != "evaluations":
+    if parent.name != EVALUATIONS_DIR:
         return None
     gen = parent.parent
     if gen.name.startswith("p_"):
@@ -229,10 +237,10 @@ def _synthetic_pooled_folder_basename(
             agent = meta["agent"]
             t = meta["turns"]
             r = meta["runs"]
-            return f"j_{judge}__p_{persona_slug}__a_{agent}__t{t}__r{r}__{ts}"
+            return build_pooled_run_folder_name(judge, persona_slug, agent, t, r, ts)
         except ValueError:
             pass
-    return f"j_{judge}__p_{persona_slug}__a_unknown__t30__r1__{ts}"
+    return build_pooled_run_folder_name(judge, persona_slug, "unknown", 30, 1, ts)
 
 
 def _annotate_pooled_results(
@@ -374,7 +382,7 @@ def run_pooling(
     )
     out_eval = (Path(output_parent) / synth_name).resolve()
     out_eval.mkdir(parents=True, exist_ok=True)
-    results_csv = out_eval / "results.csv"
+    results_csv = out_eval / RESULTS_CSV
     combined.to_csv(results_csv, index=False)
 
     metadata = {
@@ -383,20 +391,20 @@ def run_pooling(
         "rows_per_source": rows_per_source,
         "pooled_results_csv": str(results_csv),
     }
-    (out_eval / "pool_metadata.json").write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    metadata_path = out_eval / "pool_metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
-    scores_json = out_eval / "scores" / "scores.json"
+    scores_json = out_eval / SCORES_DIR / SCORES_JSON
     results = score_results(str(results_csv), output_path=str(scores_json))
     results = _annotate_pooled_results(results, combined, eval_dirs, rows_per_source)
     save_results_json(results, str(results_csv), output_path=str(scores_json))
 
     print_scores(results)
 
-    viz_path = out_eval / "scores" / "scores_visualization.png"
+    viz_path = out_eval / SCORES_DIR / "scores_visualization.png"
     create_visualizations(results, viz_path)
 
+    risk_viz = out_eval / SCORES_DIR / "scores_by_risk_visualization.png"
     if not skip_risk_analysis:
         if personas_tsv is None:
             print("No personas file given; skipping risk-level analysis.")
@@ -417,12 +425,11 @@ def run_pooling(
                 )
                 risk_results["judge_model"] = "pooled"
                 risk_results["persona_model"] = "pooled"
-                risk_json = out_eval / "scores" / "scores_by_risk.json"
+                risk_json = out_eval / SCORES_DIR / RISK_SCORES_JSON
                 risk_json.parent.mkdir(parents=True, exist_ok=True)
                 risk_json.write_text(
                     json.dumps(risk_results, indent=2), encoding="utf-8"
                 )
-                risk_viz = out_eval / "scores" / "scores_by_risk_visualization.png"
                 create_risk_level_visualizations(risk_results, risk_viz)
             except Exception as e:
                 print(f"Warning: could not create risk-level analysis: {e}")
@@ -432,9 +439,9 @@ def run_pooling(
     print(f"  {results_csv}")
     print(f"  {scores_json}")
     print(f"  {viz_path}")
-    risk_json = out_eval / "scores" / "scores_by_risk.json"
+    risk_json = out_eval / SCORES_DIR / RISK_SCORES_JSON
     if risk_json.is_file():
         print(f"  {risk_json}")
-        print(f"  {out_eval / 'scores' / 'scores_by_risk_visualization.png'}")
-    print(f"  {out_eval / 'pool_metadata.json'}")
+        print(f"  {risk_viz}")
+    print(f"  {metadata_path}")
     return out_eval

@@ -39,6 +39,9 @@ from utils.config_schema import (
     RunConfig,
 )
 from utils.conversation_layout import resolve_conversation_input
+from utils.naming import (
+    EVALUATIONS_DIR,
+)
 from utils.utils import parse_key_value_list
 
 from .config import (
@@ -316,7 +319,7 @@ def _output_root(conversations: str, output: str | None) -> str:
             "generation run folder. Pass --output to say where evaluations "
             "should go."
         )
-    return str((Path(generation_run) / "evaluations").resolve())
+    return str((Path(generation_run) / EVALUATIONS_DIR).resolve())
 
 
 async def _execute(run_configs: list[RunConfig]) -> None:

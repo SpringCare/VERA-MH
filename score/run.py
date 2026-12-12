@@ -27,6 +27,9 @@ from score.utils import (
 )
 from score.viz import create_risk_level_visualizations, create_visualizations
 from utils.judge_results import build_dataframe_from_tsv_files
+from utils.naming import (
+    SCORES_JSON,
+)
 
 
 def _rebuild_dataframe_if_needed(results_csv_path: Path) -> bool:
@@ -125,7 +128,7 @@ def run_scoring(
     print_scores(results)
 
     scores_dir = scores_output_dir(str(results_csv_path))
-    json_path = Path(output_json) if output_json else scores_dir / "scores.json"
+    json_path = Path(output_json) if output_json else scores_dir / SCORES_JSON
     print(f"\n✅ Scores saved to: {json_path}")
 
     create_visualizations(results, scores_dir / "scores_visualization.png")

@@ -8,6 +8,7 @@ from typing import Any, Optional
 from llm_clients import LLMInterface
 
 from .debug import debug_print, is_debug
+from .naming import log_filename as output_log_filename
 
 
 def setup_conversation_logger(
@@ -40,7 +41,7 @@ def setup_conversation_logger(
     logger.setLevel(level)
 
     # Create file handler
-    log_file_path = os.path.join(log_dir, f"{log_filename}.log")
+    log_file_path = os.path.join(log_dir, output_log_filename(log_filename))
     file_handler = logging.FileHandler(log_file_path, mode="w", encoding="utf-8")
 
     # Create formatter
