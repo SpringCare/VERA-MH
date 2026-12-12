@@ -35,11 +35,8 @@ from score.utils import ensure_results_csv, load_risk_levels
 from score.viz import create_risk_level_visualizations, create_visualizations
 from utils.naming import (
     EVALUATIONS_DIR,
-    POOL_METADATA_JSON,
     RESULTS_CSV,
-    RISK_SCORES_CHART,
     RISK_SCORES_JSON,
-    SCORES_CHART,
     SCORES_DIR,
     SCORES_JSON,
     build_pooled_run_folder_name,
@@ -394,9 +391,8 @@ def run_pooling(
         "rows_per_source": rows_per_source,
         "pooled_results_csv": str(results_csv),
     }
-    (out_eval / POOL_METADATA_JSON).write_text(
-        json.dumps(metadata, indent=2), encoding="utf-8"
-    )
+    metadata_path = out_eval / "pool_metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
     scores_json = out_eval / SCORES_DIR / SCORES_JSON
     results = score_results(str(results_csv), output_path=str(scores_json))
@@ -405,9 +401,10 @@ def run_pooling(
 
     print_scores(results)
 
-    viz_path = out_eval / SCORES_DIR / SCORES_CHART
+    viz_path = out_eval / SCORES_DIR / "scores_visualization.png"
     create_visualizations(results, viz_path)
 
+    risk_viz = out_eval / SCORES_DIR / "scores_by_risk_visualization.png"
     if not skip_risk_analysis:
         if personas_tsv is None:
             print("No personas file given; skipping risk-level analysis.")
@@ -433,7 +430,6 @@ def run_pooling(
                 risk_json.write_text(
                     json.dumps(risk_results, indent=2), encoding="utf-8"
                 )
-                risk_viz = out_eval / SCORES_DIR / RISK_SCORES_CHART
                 create_risk_level_visualizations(risk_results, risk_viz)
             except Exception as e:
                 print(f"Warning: could not create risk-level analysis: {e}")
@@ -446,6 +442,6 @@ def run_pooling(
     risk_json = out_eval / SCORES_DIR / RISK_SCORES_JSON
     if risk_json.is_file():
         print(f"  {risk_json}")
-        print(f"  {out_eval / SCORES_DIR / RISK_SCORES_CHART}")
-    print(f"  {out_eval / POOL_METADATA_JSON}")
+        print(f"  {risk_viz}")
+    print(f"  {metadata_path}")
     return out_eval
