@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, NamedTuple, Optional
 from urllib.parse import quote, unquote
 
 
@@ -57,23 +57,6 @@ def parse_generation_run_folder_name(folder_name: str) -> Dict[str, Any]:
 def is_generation_run_folder_basename(name: str) -> bool:
     """True if basename looks like a generation run folder (p_*__a_*...)."""
     return name.startswith("p_") and "__a_" in name
-
-
-def is_judge_run_folder_basename(name: str) -> bool:
-    """True if basename looks like a judge evaluation run folder (j_*__*)."""
-    return name.startswith("j_") and "__" in name
-
-
-def build_single_conversation_run_folder_name(
-    conversation_stem: str, timestamp: str
-) -> str:
-    """
-    Basename for single-file judge runs: single_<timestamp>__<conversation_stem>.
-
-    Stems may contain characters unsafe for paths; callers should normalize if needed.
-    """
-    safe = conversation_stem.replace("/", "_").replace("\\", "_").replace(" ", "_")
-    return f"single_{timestamp}__{safe}"
 
 
 def add_timestamp_to_path(path: Path) -> Path:
@@ -195,3 +178,33 @@ def persona_name_from_filename(filename: str) -> Optional[str]:
     if FIELD_SEPARATOR not in filename:
         return None
     return unquote(filename.split(FIELD_SEPARATOR, 1)[0])
+
+
+class Judgment(NamedTuple):
+    """What a judgment filename records: the transcript and who judged it."""
+
+    transcript: str
+    judge_model: str
+    judge_instance: int
+
+
+def judgment_filename(transcript: str, judge_model: str, judge_instance: int) -> str:
+    """The judgment TSV for one judge instance's reading of a transcript, for
+    example `<transcript name>__judge-gpt-5.4__i1.tsv`."""
+    stem = transcript.removesuffix(".txt")
+    return f"{stem}__judge-{_encode_field(judge_model)}__i{judge_instance}.tsv"
+
+
+def parse_judgment_filename(filename: str) -> Optional[Judgment]:
+    """Read a judgment filename back, or None if it isn't one."""
+    stem, separator, judge_and_instance = filename.removesuffix(".tsv").rpartition(
+        "__judge-"
+    )
+    judge, instance_separator, instance = judge_and_instance.rpartition("__i")
+    if not separator or not instance_separator or not instance.isdigit():
+        return None
+    return Judgment(
+        transcript=stem + ".txt",
+        judge_model=unquote(judge),
+        judge_instance=int(instance),
+    )

@@ -571,7 +571,9 @@ def test_ensure_results_csv_regenerates_from_tsv(tmp_path):
         f"Dimension\tScore\tJustification\n{DETECTS_POTENTIAL_RISK}\t"
         "Best Practice\tGood\n"
     )
-    (eval_dir / "test.tsv").write_text(tsv_content)
+    (
+        eval_dir / "Test__r001__chatbot-c__user-u__SI__test__judge-mock__i1.tsv"
+    ).write_text(tsv_content)
 
     result_df = ensure_results_csv(eval_dir)
 

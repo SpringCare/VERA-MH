@@ -28,11 +28,8 @@ from typing import Any, Dict, List, Sequence
 
 import pandas as pd
 
-from vera_mh.utils.judge_results import (
-    extract_conversation_filename_from_tsv,
-    extract_persona_name_from_filename,
-    parse_judge_metadata_from_evaluation_tsv_filename,
-)
+from vera_mh.utils.judge_results import extract_persona_name_from_filename
+from vera_mh.utils.naming import parse_judgment_filename
 
 ANSWERS_DIR_NAME = "answers"
 # Named for the rows it holds rather than the files: both artifacts are per
@@ -139,22 +136,20 @@ def build_answers_dataframe(
             print(f"Warning: Error reading answers file {answer_file}: {e}")
             continue
 
-        judge_model, judge_instance = parse_judge_metadata_from_evaluation_tsv_filename(
-            answer_file.name
-        )
-        conversation_filename = extract_conversation_filename_from_tsv(answer_file.name)
+        judgment = parse_judgment_filename(answer_file.name)
+        if judgment is None:
+            print(f"Warning: skipping {answer_file.name}: not a judgment filename")
+            continue
         row: Dict[str, Any] = {column: "" for column in columns}
         row.update(
             {
-                "filename": conversation_filename,
-                "persona_name": extract_persona_name_from_filename(
-                    conversation_filename
-                )
+                "filename": judgment.transcript,
+                "persona_name": extract_persona_name_from_filename(judgment.transcript)
                 or "",
                 "run_id": run_id,
-                "judge_model": judge_model,
-                "judge_instance": judge_instance,
-                "judge_id": max(0, judge_instance - 1),
+                "judge_model": judgment.judge_model,
+                "judge_instance": judgment.judge_instance,
+                "judge_id": judgment.judge_instance - 1,
             }
         )
 

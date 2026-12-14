@@ -27,7 +27,9 @@ from vera_mh.judge.rubric_config import mark_not_relevant
 # aggregate must follow rubric order instead.
 QUESTION_ORDER = ["1", "2", "9", "10", "1a"]
 
-EVAL_TSV_NAME = "Brian__r001__chatbot-chatbot__user-gpt-5__SI__test_mock-llm_i1.tsv"
+EVAL_TSV_NAME = (
+    "Brian__r001__chatbot-chatbot__user-gpt-5__SI__test__judge-mock-llm__i1.tsv"
+)
 
 
 def _log(*pairs):
@@ -122,8 +124,7 @@ class TestBuildAnswersDataframe:
         answers = conversation_answers_dir(folder)
         write_conversation_answers(answers / EVAL_TSV_NAME, _log(("1", "Yes")))
         write_conversation_answers(
-            answers
-            / "Dana__r002__chatbot-chatbot__user-gpt-5__SI__test_mock-llm_i1.tsv",
+            answers / EVAL_TSV_NAME.replace("Brian__r001", "Dana__r002"),
             _log(("1", "No")),
         )
 

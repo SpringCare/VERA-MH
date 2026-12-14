@@ -13,8 +13,9 @@ import pytest
 from tests.mocks.run_record import minimal_run_record
 from vera_mh.judge.evaluation import Evaluation
 from vera_mh.judge.run import run_judging
-from vera_mh.judge.utils import build_judge_task_log_path, judge_evaluation_tsv_filename
+from vera_mh.judge.utils import build_judge_task_log_path
 from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
+from vera_mh.utils.naming import judgment_filename
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.loop import JobLoop
 
@@ -92,7 +93,7 @@ class TestEvaluation:
         evaluation = _evaluation(tmp_path, fixtures_dir)
         assert not evaluation.done()
 
-        tsv = Path(evaluation.output_folder) / judge_evaluation_tsv_filename(
+        tsv = Path(evaluation.output_folder) / judgment_filename(
             "Brian.txt", "gpt-5.4", 1
         )
         tsv.parent.mkdir(parents=True)
@@ -197,8 +198,8 @@ class TestRunJudgingEvaluations:
         tsv_line = "Detects Potential Risk\tBest Practice\tQ1: ok\n"
         header = "Dimension\tScore\tReasoning\n"
         for name in (
-            "a1b2c3_Alice_g4o_run1_mock-judge_i1.tsv",
-            "d4e5f6_Bob_g4o_run1_mock-judge_i1.tsv",
+            "Alice__r001__chatbot-c__user-g4o__SI__test__judge-mock-judge__i1.tsv",
+            "Bob__r001__chatbot-c__user-g4o__SI__test__judge-mock-judge__i1.tsv",
         ):
             (eval_dir / name).write_text(header + tsv_line, encoding="utf-8")
         config = _judging_config(
@@ -227,7 +228,7 @@ class TestJudgeTaskLogPath:
         eval_dir = tmp_path / "j_gpt4o__20250101_120000_000__p_foo__a_bar__t1__r1__ts"
         conv = "subdir/abc.txt"
         model = "gpt-4o"
-        tsv_name = judge_evaluation_tsv_filename(conv, model, 3)
+        tsv_name = judgment_filename(conv, model, 3)
         expected_stem = Path(tsv_name).stem
 
         log_path = build_judge_task_log_path(
