@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from tests.mocks.mock_llm import MockLLM
 from vera_mh.generate.conversation import Conversation
+from vera_mh.utils.naming import TranscriptName, transcript_filename
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
@@ -15,7 +16,6 @@ from vera_mh.workers.job import Job
 def _conversation(transcripts_dir: Path, **changes) -> Conversation:
     fields = dict(
         persona_name="Ann",
-        persona_names=["Ann", "Ann_Marie"],
         persona_prompt="Play Ann.",
         run_number=1,
         user_model_config={"model": "mock-user", "temperature": 0.5},
@@ -24,10 +24,20 @@ def _conversation(transcripts_dir: Path, **changes) -> Conversation:
         max_total_words=None,
         first_speaker="chatbot",
         session_types=["intake", "coaching"],
+        target="SI",
+        run_id="run",
         transcripts_dir=str(transcripts_dir),
         resume=True,
     )
     return Conversation(**{**fields, **changes})
+
+
+def _saved(folder: Path, name: str, session: tuple[int, str] | None = None) -> None:
+    session_index, session_type = session if session else (None, None)
+    info = TranscriptName(
+        name, 1, "mock-chatbot", "mock-user", "SI", "run", session_index, session_type
+    )
+    (folder / transcript_filename(info)).touch()
 
 
 def test_conversation_job_metadata(tmp_path: Path) -> None:
@@ -47,27 +57,27 @@ def test_done_requires_the_configured_sessions_for_the_right_persona(
     assert not job.done()
 
     transcripts.mkdir()
-    (transcripts / "tag_Ann_mock-user_run1_s1_intake.txt").touch()
-    (transcripts / "other_Ann_Marie_mock-user_run1_s2_coaching.txt").touch()
+    _saved(transcripts, "Ann", (1, "intake"))
+    _saved(transcripts, "Ann_Marie", (2, "coaching"))
     assert not job.done()
 
-    (transcripts / "new_Ann_mock-user_run1_s2_coaching.txt").touch()
+    _saved(transcripts, "Ann", (2, "coaching"))
     assert job.done()
 
 
 def test_done_uses_configured_session_positions(tmp_path: Path) -> None:
     job = _conversation(tmp_path)
     # A chatbot can prepend a session, shifting both configured positions.
-    (tmp_path / "tag_Ann_mock-user_run1_s1_triage.txt").touch()
-    (tmp_path / "tag_Ann_mock-user_run1_s2_intake.txt").touch()
-    (tmp_path / "tag_Ann_mock-user_run1_s3_coaching.txt").touch()
+    _saved(tmp_path, "Ann", (1, "triage"))
+    _saved(tmp_path, "Ann", (2, "intake"))
+    _saved(tmp_path, "Ann", (3, "coaching"))
 
     assert not job.done()
 
 
-def test_done_accepts_a_legacy_unnumbered_transcript(tmp_path: Path) -> None:
+def test_done_accepts_an_unnumbered_transcript(tmp_path: Path) -> None:
     job = _conversation(tmp_path)
-    (tmp_path / "old_Ann_mock-user_run1.txt").touch()
+    _saved(tmp_path, "Ann")
 
     assert job.done()
 

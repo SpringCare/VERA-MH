@@ -23,6 +23,8 @@ from vera_mh.utils.naming import (
     build_generation_run_folder_name,
     model_token_for_run_folder,
     parse_generation_run_folder_name,
+    parse_transcript_filename,
+    transcript_run_id,
 )
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
@@ -171,8 +173,15 @@ async def run_generation_for_user_model(
         user_language=run_config.user_language,
         max_personas=run_config.max_personas,
     )
-    persona_names = [persona["Name"] for persona in personas]
+    _check_persona_names_differ_beyond_case([p["Name"] for p in personas])
     transcripts_dir, _, _ = resolve_conversation_input(run_config.run_folder)
+    if run_config.resume:
+        _check_transcripts_are_name_first(transcripts_dir)
+    # Persona files live in their target's folder, such as data/SI/personas.tsv.
+    target = Path(run_config.persona_file).resolve().parent.name
+    run_id = transcript_run_id(
+        os.path.basename(os.path.normpath(run_config.run_folder))
+    )
 
     user_model = run_config.user_model
     user_model_config = {**user_model.extra_params, "model": user_model.name}
@@ -194,7 +203,6 @@ async def run_generation_for_user_model(
             loop.submit(
                 Conversation(
                     persona_name=persona["Name"],
-                    persona_names=persona_names,
                     persona_prompt=persona["prompt"],
                     run_number=run_number,
                     user_model_config=user_model_config,
@@ -203,12 +211,37 @@ async def run_generation_for_user_model(
                     max_total_words=run_config.max_total_words,
                     first_speaker=run_config.first_speaker,
                     session_types=run_config.sessions,
+                    target=target,
+                    run_id=run_id,
                     transcripts_dir=transcripts_dir,
                     resume=run_config.resume,
                 )
             )
 
     return await loop.run()
+
+
+def _check_persona_names_differ_beyond_case(names: list[str]) -> None:
+    """Refuse personas whose transcripts would share a filename on a
+    case-insensitive filesystem, such as the macOS default."""
+    seen: set[str] = set()
+    for name in names:
+        if name.casefold() in seen:
+            raise ValueError(f"persona names must differ beyond case: {name!r}")
+        seen.add(name.casefold())
+
+
+def _check_transcripts_are_name_first(transcripts_dir: str) -> None:
+    """Refuse to continue a run whose transcripts use the old filenames."""
+    folder = Path(transcripts_dir)
+    if not folder.is_dir():
+        return
+    for path in folder.glob("*.txt"):
+        if parse_transcript_filename(path.name) is None:
+            raise ValueError(
+                f"Can't continue this run: {path.name} uses the filename format "
+                "from before name-first transcripts. Start a new run instead."
+            )
 
 
 def _check_run_folder_matches(

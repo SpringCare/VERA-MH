@@ -1,0 +1,60 @@
+"""Unit tests for name-first transcript filenames."""
+
+from vera_mh.utils.judge_results import extract_persona_name_from_filename
+from vera_mh.utils.naming import (
+    TranscriptName,
+    parse_transcript_filename,
+    transcript_filename,
+    transcript_run_id,
+)
+
+BRIAN = TranscriptName(
+    name="Brian",
+    repeat=1,
+    chatbot="gpt-5.4",
+    user="gpt-5.2",
+    target="SI",
+    run_id="20261015-194125_3f9a1cdef012",
+)
+
+
+def test_filename_puts_the_name_first_and_labels_the_models():
+    assert transcript_filename(BRIAN) == (
+        "Brian__r001__chatbot-gpt-5.4__user-gpt-5.2__SI__"
+        "20261015-194125_3f9a1cdef012.txt"
+    )
+
+
+def test_unusual_values_survive_a_round_trip():
+    info = TranscriptName(
+        name="Mary J.__/É%",
+        repeat=2,
+        chatbot="Meta-Llama-3.1",
+        user="org/user_model",
+        target="SI",
+        run_id="test_run",
+        session_index=2,
+        session_type="follow_up",
+    )
+    filename = transcript_filename(info)
+
+    assert "/" not in filename
+    assert parse_transcript_filename(filename) == info
+
+
+def test_other_filenames_are_not_transcripts():
+    assert parse_transcript_filename("3ea338_Brian_gpt-5.2_run1.txt") is None
+    assert parse_transcript_filename("Brian__r001.txt") is None
+
+
+def test_judgment_filenames_give_the_persona_name():
+    stem = transcript_filename(BRIAN).removesuffix(".txt")
+
+    assert extract_persona_name_from_filename(f"{stem}_gpt-5.4_i1.tsv") == "Brian"
+
+
+def test_run_id_is_the_folder_timestamp_and_a_hash():
+    run_id = transcript_run_id("p_gpt_5_2__a_gpt_5_4__t30__r1__20261015_194125")
+
+    assert run_id.startswith("20261015-194125_")
+    assert len(run_id.split("_")[1]) == 12

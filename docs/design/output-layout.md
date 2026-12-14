@@ -137,7 +137,7 @@ pattern that can miss names with spaces or dots.
 
 ## Shared output naming and layout versions
 
-Keep the output naming rules in `utils/naming.py`. The module takes
+Keep the output naming rules in `src/vera_mh/utils/naming.py`. The module takes
 structured metadata and returns paths for run, stage, and model folders,
 transcripts, evaluations, score files, charts, logs, and run metadata. It owns
 field order, labels, encoding, extensions, and fixed names. Every command uses

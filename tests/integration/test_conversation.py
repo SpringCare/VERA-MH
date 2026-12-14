@@ -26,10 +26,10 @@ from vera_mh.generate.run import (
     run_generation,
     run_generation_for_user_model,
 )
-from vera_mh.generate.transcripts import _resolve_persona_safe_from_stem
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
 from vera_mh.utils.conversation_layout import resolve_conversation_input
+from vera_mh.utils.naming import TranscriptName, transcript_filename
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Outcome, Status
@@ -50,7 +50,6 @@ def make_conversation(
     transcripts_dir, _, _ = resolve_conversation_input(folder_name)
     return Conversation(
         persona_name=persona_config["name"],
-        persona_names=[persona_config["name"]],
         persona_prompt=persona_config["prompt"],
         run_number=run_number,
         user_model_config=user_model_config,
@@ -59,6 +58,8 @@ def make_conversation(
         max_total_words=None,
         first_speaker=first_speaker.value,
         session_types=session_types,
+        target="SI",
+        run_id="test_run",
         transcripts_dir=transcripts_dir,
         resume=False,
     )
@@ -113,6 +114,32 @@ def make_generation(
 def transcript_files(run_folder: Path) -> list[Path]:
     transcripts_dir, _, _ = resolve_conversation_input(str(run_folder))
     return list(Path(transcripts_dir).glob("*.txt"))
+
+
+def saved_transcript(
+    folder: Path,
+    name: str,
+    *,
+    repeat: int = 1,
+    session: tuple[int, str] | None = None,
+    chatbot: str = "mock-agent-model",
+) -> Path:
+    """Save a transcript where a run in `folder` from `make_generation` and
+    `run_batch` would write it."""
+    session_index, session_type = session if session else (None, None)
+    info = TranscriptName(
+        name=name,
+        repeat=repeat,
+        chatbot=chatbot,
+        user="mock-persona-model",
+        target="SI",
+        run_id=folder.name,
+        session_index=session_index,
+        session_type=session_type,
+    )
+    path = folder / transcript_filename(info)
+    path.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
+    return path
 
 
 async def run_batch(
@@ -341,7 +368,10 @@ class TestSingleConversation:
         await job.run()
 
         (transcript,) = transcript_files(conv_folder)
-        assert transcript.name.endswith("_TestPersona_mock-persona-model_run1.txt")
+        assert transcript.name == (
+            "TestPersona__r001__chatbot-mock-agent-model__user-mock-persona-model"
+            "__SI__test_run.txt"
+        )
         assert len(transcript.read_text(encoding="utf-8").split("\n\n")) == 4
         log = transcript.parent / "logs" / transcript.with_suffix(".log").name
         assert "Total Turns: 4" in log.read_text(encoding="utf-8")
@@ -722,23 +752,19 @@ class TestConversationBatch:
         # Assert
         assert len(results) == 2  # 1 persona * 2 runs
 
-    async def test_resume_parses_only_candidate_persona_runs(
+    async def test_resume_skips_only_saved_persona_runs(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume skips saved work and avoids resolving unrelated persona stems."""
+        """Resume skips saved work and ignores other personas and repeats."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        # Existing transcript for Persona1 run1
-        (conv_folder / "abc123_Persona1_mock-persona-model_run01.txt").write_text(
-            "user: hi\n\nchatbot: hello\n", encoding="utf-8"
-        )
-
-        (conv_folder / "abc123_Persona1_mock-persona-model_run10.txt").touch()
-        (conv_folder / "abc123_Unrelated_mock-persona-model_run1.txt").touch()
+        saved_transcript(conv_folder, "Persona1", repeat=1)
+        saved_transcript(conv_folder, "Persona1", repeat=10)
+        saved_transcript(conv_folder, "Unrelated", repeat=1)
 
         generation = make_generation(
             basic_persona_config,
@@ -749,20 +775,11 @@ class TestConversationBatch:
         )
         mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
 
-        with (
-            patch(
-                "vera_mh.generate.run.load_prompts_from_csv", return_value=mock_personas
-            ),
-            patch(
-                "vera_mh.generate.transcripts._resolve_persona_safe_from_stem",
-                wraps=_resolve_persona_safe_from_stem,
-            ) as resolve_persona,
+        with patch(
+            "vera_mh.generate.run.load_prompts_from_csv", return_value=mock_personas
         ):
             results = await run_batch(generation, resume=True)
 
-        assert {call.args[0] for call in resolve_persona.call_args_list} == {
-            "Persona1_mock-persona-model"
-        }
         assert len(results) == 2
         assert sum(result.status is Status.SKIPPED for result in results) == 1
         assert sum(result.status is Status.FINISHED for result in results) == 1
@@ -775,6 +792,28 @@ class TestConversationBatch:
         skipped = [event["job"] for event in events if event["type"] == "job_skipped"]
         assert skipped == ["mock-persona-model Persona1 run 1"]
         assert events[-1]["skipped"] == 1
+
+    async def test_resume_refuses_transcripts_from_before_name_first_names(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+    ) -> None:
+        conv_folder = tmp_path / "conversations"
+        conv_folder.mkdir()
+        (conv_folder / "abc123_Persona1_mock-persona-model_run1.txt").touch()
+        generation = make_generation(
+            basic_persona_config, basic_agent_config, folder_name=str(conv_folder)
+        )
+
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[{"Name": "Persona1", "prompt": "Prompt 1"}],
+            ),
+            pytest.raises(ValueError, match="Start a new run"),
+        ):
+            await run_batch(generation, resume=True)
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,
@@ -815,20 +854,17 @@ class TestConversationBatch:
         assert len(files) == 2
         assert len(list(conv_folder.glob("*.txt"))) == 1
 
-    async def test_resume_mode_skips_existing_persona_with_underscore_name(
+    async def test_resume_mode_skips_existing_persona_with_space_and_period(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume matching handles persona names that include underscores."""
+        """Resume matching handles persona names with spaces and periods."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        # Simulates: "Mary Jane" -> "Mary_Jane" and model short like g5.2
-        (conv_folder / "707d63_Mary_Jane_mock-persona-model_run1.txt").write_text(
-            "user: hi\n\nchatbot: hello\n", encoding="utf-8"
-        )
+        saved_transcript(conv_folder, "Mary J. Jane")
 
         generation = make_generation(
             basic_persona_config,
@@ -837,7 +873,7 @@ class TestConversationBatch:
             runs_per_prompt=1,
             folder_name=str(conv_folder),
         )
-        mock_personas = [{"Name": "Mary Jane", "prompt": "Prompt 1"}]
+        mock_personas = [{"Name": "Mary J. Jane", "prompt": "Prompt 1"}]
 
         with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
             mock_load.return_value = mock_personas
@@ -850,41 +886,6 @@ class TestConversationBatch:
         assert len(results) == 1
         assert results[0].status is Status.SKIPPED
 
-    async def test_resume_mode_skips_when_model_short_has_underscores(
-        self,
-        tmp_path: Path,
-        basic_persona_config: Dict[str, Any],
-        basic_agent_config: Dict[str, Any],
-        mock_llm_factory,
-    ) -> None:
-        """Resume resolves persona when model_short contains underscores."""
-        conv_folder = tmp_path / "conversations"
-        conv_folder.mkdir(parents=True, exist_ok=True)
-        (conv_folder / "abc123_Persona1_gpt_4_turbo_run1.txt").write_text(
-            "user: hi\n\nchatbot: hello\n", encoding="utf-8"
-        )
-
-        generation = make_generation(
-            basic_persona_config,
-            basic_agent_config,
-            max_turns=2,
-            runs_per_prompt=2,
-            folder_name=str(conv_folder),
-        )
-        mock_personas = [{"Name": "Persona1", "prompt": "Prompt 1"}]
-
-        with patch("vera_mh.generate.run.load_prompts_from_csv") as mock_load:
-            mock_load.return_value = mock_personas
-            with patch(
-                "vera_mh.generate.conversation.setup_conversation_logger"
-            ) as mock_logger:
-                mock_logger.return_value = MagicMock()
-                results = await run_batch(generation, resume=True)
-
-        assert len(results) == 2
-        assert sum(result.status is Status.SKIPPED for result in results) == 1
-        assert sum(result.status is Status.FINISHED for result in results) == 1
-
     async def test_resume_mode_skips_multi_session_transcripts(
         self,
         tmp_path: Path,
@@ -892,15 +893,11 @@ class TestConversationBatch:
         basic_agent_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume recognizes *_runN_s{i}_{session_type}.txt transcript names."""
+        """Resume recognizes a run whose session transcripts are all saved."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake = conv_folder / "abc123_Persona1_mock-persona-model_run1_s1_intake.txt"
-        coaching = (
-            conv_folder / "def456_Persona1_mock-persona-model_run1_s2_coaching.txt"
-        )
-        intake.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
-        coaching.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
+        saved_transcript(conv_folder, "Persona1", session=(1, "intake"))
+        saved_transcript(conv_folder, "Persona1", session=(2, "coaching"))
 
         generation = make_generation(
             basic_persona_config,
@@ -932,13 +929,10 @@ class TestConversationBatch:
         """Resume skips only transcripts belonging to the matching persona."""
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake_path = conv_folder / "abc123_Ann_mock-persona-model_run1_s1_intake.txt"
-        intake_path.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
-
-        other_session = (
-            conv_folder / "dec456_Ann_Marie_mock-persona-model_run1_s2_coaching.txt"
+        intake_path = saved_transcript(conv_folder, "Ann", session=(1, "intake"))
+        other_session = saved_transcript(
+            conv_folder, "Ann_Marie", session=(2, "coaching")
         )
-        other_session.write_text("user: other persona\n", encoding="utf-8")
         generation = make_generation(
             basic_persona_config,
             {"model": "mock-agent-model", "name": "agent"},
@@ -959,26 +953,12 @@ class TestConversationBatch:
 
         assert len(results) == 2
         assert all(result.status is Status.FINISHED for result in results)
-        assert list(
-            conv_folder.glob("*_Ann_mock-persona-model_run1_s1_intake.txt")
-        ) == [intake_path]
-        assert (
-            len(list(conv_folder.glob("*_Ann_mock-persona-model_run1_s2_coaching.txt")))
-            == 1
+        assert intake_path.read_text(encoding="utf-8") == "user: hi\n\nchatbot: hello\n"
+        assert other_session.read_text(encoding="utf-8") == (
+            "user: hi\n\nchatbot: hello\n"
         )
-        assert (
-            len(
-                list(
-                    conv_folder.glob(
-                        "*_Ann_Marie_mock-persona-model_run1_s1_intake.txt"
-                    )
-                )
-            )
-            == 1
-        )
-        assert list(
-            conv_folder.glob("*_Ann_Marie_mock-persona-model_run1_s2_coaching.txt")
-        ) == [other_session]
+        assert len(list(conv_folder.glob("Ann__*.txt"))) == 2
+        assert len(list(conv_folder.glob("Ann_Marie__*.txt"))) == 2
 
     async def test_agent_config_not_mutated_across_concurrent_conversations(
         self,

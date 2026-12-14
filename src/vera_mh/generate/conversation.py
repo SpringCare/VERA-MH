@@ -1,8 +1,8 @@
 """Run one persona and chatbot conversation across its sessions."""
 
+import dataclasses
 import os
 import time
-import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +16,7 @@ from vera_mh.utils.logging_utils import (
     log_llm_failure_metadata,
     setup_conversation_logger,
 )
-from vera_mh.utils.naming import persona_token_for_transcript_stem
+from vera_mh.utils.naming import TranscriptName, build_transcript_stem
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
@@ -35,7 +35,6 @@ class Conversation:
 
     Attributes:
         persona_name: Persona name used in transcript filenames and the job label.
-        persona_names: Names of all selected personas, used to match filenames.
         persona_prompt: System prompt for the user-side model.
         run_number: Repeat number for this persona, used in filenames.
         user_model_config: Resolved user-side model ID and provider options.
@@ -46,6 +45,8 @@ class Conversation:
         first_speaker: Default opening role as a config string. The chatbot
             can override it.
         session_types: Requested session order, or None for the chatbot default.
+        target: Target name written into transcript filenames, such as SI.
+        run_id: Run ID written into transcript filenames.
         transcripts_dir: Transcript directory resolved once for the run.
             Per-session logs go in its logs subdirectory.
         resume: Whether to check for saved transcripts before running a session.
@@ -53,7 +54,6 @@ class Conversation:
     """
 
     persona_name: str
-    persona_names: list[str]
     persona_prompt: str
     run_number: int
     user_model_config: Dict[str, Any]
@@ -62,6 +62,8 @@ class Conversation:
     max_total_words: Optional[int]
     first_speaker: str
     session_types: Optional[List[str]]
+    target: str
+    run_id: str
     transcripts_dir: str
     resume: bool
     kind: JobKind = JobKind.GENERATE
@@ -78,7 +80,7 @@ class Conversation:
         return ""
 
     def done(self) -> bool:
-        """Check completion with the configured sessions and legacy filename rules."""
+        """Check completion against the configured sessions."""
         # A new run never reuses transcripts. Only --into resumes.
         if not self.resume:
             return False
@@ -92,15 +94,6 @@ class Conversation:
         """Run and save the sessions in the order the chatbot prepares them."""
         user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
-        run_number = self.run_number
-
-        # Give this attempt a fresh tag while keeping its sessions identifiable.
-        tag = uuid.uuid4().hex[:6]
-        workflow = self.chatbot_model_config.get("workflow", "")
-        workflow_part = f"_{workflow}" if workflow else ""
-        filename_base = (
-            f"{tag}_{persona_name}_{user_model_name}{workflow_part}_run{run_number}"
-        )
         transcripts_dir = self.transcripts_dir
         logs_dir = os.path.join(transcripts_dir, "logs")
         os.makedirs(transcripts_dir, exist_ok=True)
@@ -154,11 +147,14 @@ class Conversation:
                 # A chatbot may set who opens each of its sessions.
                 first_speaker = chatbot_llm.first_speaker or Role(self.first_speaker)
 
-                session_stem = (
-                    f"{filename_base}_s{session_index}_{session_type}"
-                    if multi_session
-                    else filename_base
-                )
+                transcript_name = self._transcript_name()
+                if multi_session:
+                    transcript_name = dataclasses.replace(
+                        transcript_name,
+                        session_index=session_index,
+                        session_type=session_type,
+                    )
+                session_stem = build_transcript_stem(transcript_name)
                 await self._run_session(
                     simulator, session_stem, logs_dir, first_speaker
                 )
@@ -242,18 +238,20 @@ class Conversation:
         finally:
             cleanup_logger(logger)
 
-    def _saved_run(self) -> SavedRun:
-        """Read which of this conversation's transcripts are already saved.
-
-        Filenames are matched against every selected persona, so a persona
-        whose name starts with another's (Ann, Ann_Marie) isn't mistaken for it.
-        """
-        return saved_run(
-            self.transcripts_dir,
-            {persona_token_for_transcript_stem(name) for name in self.persona_names},
-            persona_safe=persona_token_for_transcript_stem(self.persona_name),
-            run_number=self.run_number,
+    def _transcript_name(self) -> TranscriptName:
+        """This conversation's transcript name, without session fields."""
+        return TranscriptName(
+            name=self.persona_name,
+            repeat=self.run_number,
+            chatbot=self.chatbot_model_config["model"],
+            user=self.user_model_config["model"],
+            target=self.target,
+            run_id=self.run_id,
         )
+
+    def _saved_run(self) -> SavedRun:
+        """Read which of this conversation's transcripts are already saved."""
+        return saved_run(self.transcripts_dir, self._transcript_name())
 
     def _create_chatbot(self) -> LLMInterface:
         """Pass provider options separately from the explicit client fields."""
