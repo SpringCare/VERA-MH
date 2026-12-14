@@ -80,7 +80,8 @@ output/SI/gpt-5.4/
 - Scoring takes a specific evaluation and writes to
   `score/<run-id>/<evaluation-id>/`. The score records the source evaluation.
   `scores.json` includes the combined score and the per-user-model breakdown.
-  `vera pool` remains available for combining different runs.
+  `vera pool` remains available for combining different runs and keeps
+  writing to its own location, as today (`output/` by default, or `--output`).
 
 ## Example with two judge models
 
@@ -121,10 +122,14 @@ The name comes first and the repeat is zero-padded to at least three digits.
 character. The target and run ID identify the transcript when it is copied out
 of the run folder. The run's `config.json` holds the full resolved settings.
 This proposal keeps the existing plain-text transcript format.
+Until generation moves to the stage-first folders, the transcript run ID is
+derived from the current generation folder name: its timestamp plus the first
+12 hex characters of a SHA-256 of the full name.
 
 Use deterministic, filesystem-safe names that preserve readable text and
-distinguish inputs that would otherwise collide, including case-only differences
-on case-insensitive filesystems. Encode directory separators and occurrences of
+distinguish inputs that would otherwise collide. Persona names that differ only
+in case are rejected when personas load, since they would collide on
+case-insensitive filesystems. Encode directory separators and occurrences of
 the field separator within values. Generation, judging, and resume resolve the
 same transcript path from the run and conversation metadata. The random filename
 tag goes away, and resume no longer needs to infer progress from a filename
@@ -132,7 +137,7 @@ pattern that can miss names with spaces or dots.
 
 ## Shared output naming and layout versions
 
-Put the output naming rules in `utils/output_layout.py`. The module takes
+Keep the output naming rules in `utils/naming.py`. The module takes
 structured metadata and returns paths for run, stage, and model folders,
 transcripts, evaluations, score files, charts, logs, and run metadata. It owns
 field order, labels, encoding, extensions, and fixed names. Every command uses
@@ -147,9 +152,9 @@ commands can read the version before resolving other paths. A standalone judge
 reads the version from its source run. Its evaluation records the source run and
 layout version so a standalone score can use that version too. A change to the
 on-disk naming or directory structure increments the version for new runs. The
-shared module retains the path rules for supported older versions. During the deprecation window, existing
-runs without a version can be opened by explicit path using the legacy layout.
-An unknown version produces an error before any artifacts are written.
+shared module retains the path rules for supported older versions. Runs written
+before this layout have no version and are not supported. An unknown or missing
+version produces an error before any artifacts are written.
 
 ## What changes elsewhere
 
@@ -163,11 +168,9 @@ An unknown version produces an error before any artifacts are written.
 
 ## Open questions
 
-1. **External transcripts.** How should judging assign a run ID to transcripts
-   created outside `vera generate`? One option is to register them under a
-   generation run directory with an input manifest.
-2. **Combining runs.** Should `vera pool` require an explicit output path or
-   place cross-run results in a dedicated location?
-3. **Old folders.** Should there also be a conversion script for pre-versioned
-   runs? Older layouts remain readable by explicit path during the deprecation
-   window.
+1. **External transcripts.** Judgments of transcripts created outside
+   `vera generate` reuse the whole transcript filename and append the same
+   `__judge-<model>__i<instance>` suffix as generated transcripts. Open: where
+   their evaluation directory lives, since they have no generation run ID. One
+   option is to register them under a generation run directory with an input
+   manifest.
