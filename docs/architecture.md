@@ -425,6 +425,35 @@ Stop work and request maintainer approval before proceeding when a task would:
 
 For large multi-file features (new judge dimensions, pipeline CLI changes), an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change under `openspec/changes/` is required once the [OpenSpec](./roadmap.md#openspec) phase adopts that workflow — see [AGENTS.md](../AGENTS.md). Until then, `openspec/` stays empty scaffolding, not an active practice.
 
+### Public Python signatures
+
+The `public-signatures` check compares the signatures in
+[`scripts/check_public_signatures.py`](../scripts/check_public_signatures.py),
+including `run_generation`, between GitHub's test merge commit and its base
+parent. On a stacked PR, GitHub can use a synthetic base that contains the
+parent branch. It checks parameter names and kinds, defaults, annotations,
+return annotations, and whether the function is async. Body-only edits pass.
+
+For an intentional change, follow the design review above. A repository member
+with the GitHub **Maintain** or **Admin** role, other than the PR author, posts
+the command shown in the failing check as a new PR comment:
+
+```text
+/approve-public-signatures <base-sha> <head-sha>
+```
+
+An approval applies only to the evaluated base and head commits. Delete the comment to
+withdraw the exception. If a stacked PR's base advances without a new push to
+its head, comment `/check-public-signatures` to evaluate the new merge result.
+
+The [workflow](../.github/workflows/public-signatures.yml) runs for all PR
+base branches and reads proposed source as data. After the workflow lands on
+the default branch, make `public-signatures` a required status from GitHub
+Actions on protected merge targets. Enable strict checks (branches must be
+up to date) and keep code-owner approval for this workflow and its script.
+If a target uses a merge queue, add a corresponding merge-group check before
+requiring this status there.
+
 ## Enforcement
 
 Target state for automated checks:
