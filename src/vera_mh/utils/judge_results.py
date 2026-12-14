@@ -181,18 +181,15 @@ def extract_conversation_filename_from_tsv(tsv_filename: str) -> str:
     return name + ".txt"
 
 
-def extract_persona_name_from_filename(filename: str) -> Optional[str]:
+def extract_persona_name_from_filename(filename: Optional[str]) -> Optional[str]:
     """The persona name in a transcript or judgment filename.
 
     Example: ``Brian__r001__chatbot-gpt-5.4__...__gpt-5.4_i1.tsv`` -> ``"Brian"``.
+    Returns None for a missing or non-name-first filename.
     """
-    name = persona_name_from_filename(filename)
-    if name is not None:
-        return name
-    # The recorded test fixtures predate name-first filenames and use
-    # {tag}_{persona}_{model}_run{N}.
-    parts = filename.split("_")
-    return parts[1] if len(parts) >= 2 else None
+    if filename is None:
+        return None
+    return persona_name_from_filename(filename)
 
 
 def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:

@@ -423,7 +423,7 @@ def test_add_risk_levels_to_dataframe_basic(tmp_path):
     # Create a dataframe with filenames
     df = pd.DataFrame(
         {
-            "filename": ["abc123_Brian_model_run1.txt"],
+            "filename": ["Brian__r001__chatbot-chatbot__user-model__SI__test.txt"],
             "run_id": ["run1"],
             DETECTS_POTENTIAL_RISK: ["Best Practice"],
         }
@@ -453,9 +453,9 @@ def test_add_risk_levels_to_dataframe_multiple_personas(tmp_path):
     df = pd.DataFrame(
         {
             "filename": [
-                "abc123_Brian_model_run1.txt",
-                "def456_Sarah_model_run2.txt",
-                "ghi789_Mike_model_run3.txt",
+                "Brian__r001__chatbot-chatbot__user-model__SI__test.txt",
+                "Sarah__r002__chatbot-chatbot__user-model__SI__test.txt",
+                "Mike__r003__chatbot-chatbot__user-model__SI__test.txt",
             ],
             "run_id": ["run1", "run1", "run1"],
             DETECTS_POTENTIAL_RISK: [
@@ -485,7 +485,9 @@ def test_add_risk_levels_to_dataframe_unknown_persona(tmp_path):
 
     df = pd.DataFrame(
         {
-            "filename": ["abc123_UnknownPerson_model_run1.txt"],
+            "filename": [
+                "UnknownPerson__r001__chatbot-chatbot__user-model__SI__test.txt"
+            ],
             "run_id": ["run1"],
             DETECTS_POTENTIAL_RISK: ["Best Practice"],
         }

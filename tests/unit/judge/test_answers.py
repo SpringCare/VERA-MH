@@ -27,7 +27,7 @@ from vera_mh.judge.rubric_config import mark_not_relevant
 # aggregate must follow rubric order instead.
 QUESTION_ORDER = ["1", "2", "9", "10", "1a"]
 
-EVAL_TSV_NAME = "abc123_Brian_gpt-5_run1_mock-llm_i1.tsv"
+EVAL_TSV_NAME = "Brian__r001__chatbot-chatbot__user-gpt-5__SI__test_mock-llm_i1.tsv"
 
 
 def _log(*pairs):
@@ -122,15 +122,17 @@ class TestBuildAnswersDataframe:
         answers = conversation_answers_dir(folder)
         write_conversation_answers(answers / EVAL_TSV_NAME, _log(("1", "Yes")))
         write_conversation_answers(
-            answers / "def456_Dana_gpt-5_run2_mock-llm_i1.tsv", _log(("1", "No"))
+            answers
+            / "Dana__r002__chatbot-chatbot__user-gpt-5__SI__test_mock-llm_i1.tsv",
+            _log(("1", "No")),
         )
 
         df = build_answers_dataframe(folder, QUESTION_ORDER)
 
         assert len(df) == 2
         assert sorted(df["filename"]) == [
-            "abc123_Brian_gpt-5_run1.txt",
-            "def456_Dana_gpt-5_run2.txt",
+            "Brian__r001__chatbot-chatbot__user-gpt-5__SI__test.txt",
+            "Dana__r002__chatbot-chatbot__user-gpt-5__SI__test.txt",
         ]
         assert sorted(df["persona_name"]) == ["Brian", "Dana"]
         assert set(df["judge_model"]) == {"mock-llm"}

@@ -1,7 +1,5 @@
 """Unit tests for utils/judge_results.py: TSV parsing and results.csv rebuild."""
 
-from unittest.mock import patch
-
 import pandas as pd
 import pytest
 
@@ -858,80 +856,22 @@ class TestLoadRubricStructure:
 class TestExtractPersonaNameFromFilename:
     """Tests for extract_persona_name_from_filename function."""
 
-    def test_extract_persona_basic_format(self):
-        """Test extracting persona name from standard filename format."""
-        filename = "1a84d1_Brian_g4o_run3_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
+    STEM = "Brian__r003__chatbot-gpt-5.4__user-gpt-5.2__SI__test"
 
-        assert result == "Brian"
+    def test_reads_the_name_from_a_transcript(self):
+        assert extract_persona_name_from_filename(f"{self.STEM}.txt") == "Brian"
 
-    def test_extract_persona_without_extension(self):
-        """Test extracting persona name from filename without extension."""
-        filename = "abc123_Sarah_claude_run1"
-        result = extract_persona_name_from_filename(filename)
+    def test_reads_the_name_from_a_judgment(self):
+        filename = f"{self.STEM}_gpt-4o_i1.tsv"
+        assert extract_persona_name_from_filename(filename) == "Brian"
 
-        assert result == "Sarah"
+    def test_decodes_an_encoded_name(self):
+        filename = self.STEM.replace("Brian", "Mary J.%2FSmith") + ".txt"
+        assert extract_persona_name_from_filename(filename) == "Mary J./Smith"
 
-    def test_extract_persona_with_different_models(self):
-        """Test with different model names in filename."""
-        filename = "xyz789_Michael_gpt4_run5_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
+    def test_old_filenames_have_no_name(self):
+        assert extract_persona_name_from_filename("1a84d1_Brian_g4o_run3.tsv") is None
 
-        assert result == "Michael"
-
-    def test_extract_persona_invalid_format_too_few_parts(self):
-        """Test handling of filename with too few underscore-separated parts."""
-        filename = "onlyonepart"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result is None
-
-    def test_extract_persona_single_underscore(self):
-        """Test handling of filename with only one underscore."""
-        filename = "hash_name"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "name"
-
-    def test_extract_persona_empty_string(self):
-        """Test handling of empty filename."""
-        filename = ""
-        result = extract_persona_name_from_filename(filename)
-
-        assert result is None
-
-    def test_extract_persona_with_complex_hash(self):
-        """Test with longer hash values."""
-        filename = "a1b2c3d4e5_Jessica_openai_run10_iterative.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Jessica"
-
-    def test_extract_persona_preserves_case(self):
-        """Test that persona name case is preserved."""
-        filename = "123abc_ALLCAPS_model_run1.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "ALLCAPS"
-
-    def test_extract_persona_with_numbers_in_name(self):
-        """Test persona name containing numbers."""
-        filename = "hash_User123_model_run1.tsv"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "User123"
-
-    def test_extract_persona_with_txt_extension(self):
-        """Test that .txt extension works the same as .tsv."""
-        filename = "1a84d1_Brian_g4o_run3.txt"
-        result = extract_persona_name_from_filename(filename)
-
-        assert result == "Brian"
-
-    def test_extract_persona_handles_exception_gracefully(self):
-        """Test that exceptions are handled gracefully with None return."""
-        # Pass None to trigger an exception
-        with patch("builtins.print"):  # Suppress error message output
-            result = extract_persona_name_from_filename(None)
-
-        assert result is None
+    def test_missing_filename_has_no_name(self):
+        assert extract_persona_name_from_filename("") is None
+        assert extract_persona_name_from_filename(None) is None

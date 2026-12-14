@@ -510,10 +510,8 @@ class TestSingleConversation:
         # Assert - verify filename format
         (transcript,) = transcript_files(conv_folder)
         filename = transcript.name
-        # Should contain: tag_personaname_modelshort_runN
-        assert "Persona" in filename
-        assert "claude-3-opus-20240229" in filename
-        assert "run2" in filename
+        assert filename.startswith("Persona__r002__")
+        assert "__user-claude-3-opus-20240229__" in filename
         assert filename.endswith(".txt")
 
     async def test_early_termination_tracking(
@@ -1297,12 +1295,14 @@ class TestConversationErrors:
 
         transcripts = transcript_files(tmp_path)
         assert len(transcripts) == 3
-        (intake,) = [path for path in transcripts if "_TestPersona_" in path.name]
-        assert intake.name.endswith("_s1_intake.txt")
+        (intake,) = [
+            path for path in transcripts if path.name.startswith("TestPersona__")
+        ]
+        assert intake.name.endswith("__s01__intake.txt")
         failed_log = (
             intake.parent
             / "logs"
-            / intake.name.replace("_s1_intake.txt", "_s2_coaching.log")
+            / intake.name.replace("__s01__intake.txt", "__s02__coaching.log")
         )
         assert (
             "CONVERSATION FAILED | persona=TestPersona run=1 "
@@ -1775,10 +1775,10 @@ class TestMultiSessionConversation:
 
         assert len(transcript_files(conv_folder)) == 2
         assert sorted(
-            path.stem.rsplit("_", 2)[-2:] for path in transcript_files(conv_folder)
+            path.stem.split("__")[-2:] for path in transcript_files(conv_folder)
         ) == [
-            ["s1", "intake"],
-            ["s2", "coaching"],
+            ["s01", "intake"],
+            ["s02", "coaching"],
         ]
 
     async def test_multi_session_transcripts_keep_turns_separate(
