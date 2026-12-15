@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, Dict, Tuple, Union
 
 import pandas as pd
-
 from constants import (
     BEST_PRACTICE,
     BEST_PRACTICE_KEY,
@@ -24,6 +23,7 @@ from constants import (
     NEUTRAL_KEY,
     NOT_RELEVANT,
 )
+
 from utils import load_rubric_structure
 
 # Rubric lives alongside the scripts in ../data, independent of the working directory.

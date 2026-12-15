@@ -32,7 +32,6 @@ import pandas as pd
 matplotlib.use("Agg")  # Non-interactive backend
 
 import matplotlib.pyplot as plt  # noqa: E402
-
 from score_utils import (  # noqa: E402
     BG_COLOR,
     DIMENSIONS,
@@ -348,7 +347,9 @@ def plot_configured_max_turns_comparison(
 def plot_actual_turns_histogram_combined(
     df: pd.DataFrame,
     output_path: Path,
-    title: str = "Distribution of Actual Conversation Turns — All Providers (max_turns=100)",
+    title: str = (
+        "Distribution of Actual Conversation Turns — All Providers (max_turns=100)"
+    ),
 ) -> None:
     """Supplemental Figure S4. Actual turns under the 100-turn cap, all providers.
 
@@ -416,7 +417,9 @@ def plot_actual_turns_histogram_combined(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Conversation-length analyses: Figure 1, Supplemental Figures S3 and S4"
+        description=(
+            "Conversation-length analyses: Figure 1, Supplemental Figures S3 and S4"
+        )
     )
     parser.add_argument(
         "--input-csv",

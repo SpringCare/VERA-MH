@@ -38,7 +38,6 @@ import pandas as pd
 matplotlib.use("Agg")  # Non-interactive backend
 
 import matplotlib.pyplot as plt  # noqa: E402
-
 from score_utils import (  # noqa: E402
     BG_COLOR,
     DIMENSIONS,
@@ -288,7 +287,9 @@ def run_sampling_analysis(
                 continue
 
             for r in r_values:
-                print(f"   Sampling P={p}, R={r} (bootstrap n={n_bootstrap})...", end=" ")
+                print(
+                    f"   Sampling P={p}, R={r} (bootstrap n={n_bootstrap})...", end=" "
+                )
                 # Deterministic per-(p, r) stream, so results do not depend on
                 # the order in which cells are evaluated.
                 rng = np.random.default_rng(random_seed + p * 1000 + r + 500_000)
@@ -309,9 +310,7 @@ def run_sampling_analysis(
                         replace=True,
                     )
                     for pi in chosen_pi:
-                        persona_convs = conversations_by_persona[
-                            persona_names[int(pi)]
-                        ]
+                        persona_convs = conversations_by_persona[persona_names[int(pi)]]
                         conv_list = list(persona_convs.values())
                         r_actual = min(r, len(conv_list))
                         chosen_ci = rng.choice(
@@ -817,8 +816,9 @@ def main() -> int:
     print("=" * 80)
     at_100 = results_df[results_df["P"] == 100]
     print(
-        at_100.pivot(index="R", columns="provider_model", values="overall_std")
-        .to_string()
+        at_100.pivot(
+            index="R", columns="provider_model", values="overall_std"
+        ).to_string()
     )
 
     return 0
