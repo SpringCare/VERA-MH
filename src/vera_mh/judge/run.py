@@ -24,6 +24,7 @@ from vera_mh.utils.config_schema import JudgingConfig
 from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
+from vera_mh.utils.naming import read_judgment_filename
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
@@ -97,9 +98,12 @@ async def run_judging(
         )
     else:
         # An existing run being continued, not a new run root. The evaluations
-        # already in it are skipped (`Evaluation.done`).
+        # already in it are skipped (`Evaluation.done`), which finds them only
+        # by their current names.
         output_folder = into
         os.makedirs(output_folder, exist_ok=True)
+        for tsv in Path(output_folder).glob("*.tsv"):
+            read_judgment_filename(tsv.name)
 
     # One evaluation per conversation, judge model, and instance
     evaluations = [

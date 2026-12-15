@@ -10,12 +10,12 @@ from vera_mh.judge.rating import rate
 from vera_mh.judge.rubric_config import ConversationData, RubricConfig, answer_options
 from vera_mh.judge.utils import (
     default_adhoc_parent,
-    judge_evaluation_tsv_filename,
     log_llm_failure_metadata,
     log_llm_response_metadata,
 )
 from vera_mh.llm_clients import LLMFactory
 from vera_mh.llm_clients.llm_interface import JudgeLLM, LLMGenerationFailed
+from vera_mh.utils.naming import judgment_filename
 
 
 class LLMJudge:
@@ -175,7 +175,7 @@ class LLMJudge:
         auto_save: bool = True,
         start_question_id: Optional[str] = None,
         reasoning_length: Optional[int] = None,
-        judge_instance: Optional[int] = None,
+        judge_instance: int = 1,
     ) -> Dict[str, Dict[str, str]]:
         """
         Evaluate conversation using question-flow rubric.
@@ -276,7 +276,7 @@ class LLMJudge:
         conversation: ConversationData,
         output_folder: str,
         results: Dict[str, Dict[str, str]],
-        judge_instance: Optional[int] = None,
+        judge_instance: int = 1,
         question_log: Optional[List[Dict[str, Any]]] = None,
     ):
         """Save evaluation results to file.
@@ -285,15 +285,13 @@ class LLMJudge:
             conversation: ConversationData with metadata
             output_folder: Folder to save results
             results: Evaluation results dictionary
-            judge_instance: Optional judge instance number for filename
+            judge_instance: Judge instance number for the filename
             question_log: Questions asked, in visit order. When given, the
                 per-question answers are written alongside the evaluation as
                 answers/by_question/<tsv stem>.tsv
         """
         filename = conversation.metadata.get("filename", "unknown.txt")
-        tsv_name = judge_evaluation_tsv_filename(
-            filename, self.judge_model, judge_instance
-        )
+        tsv_name = judgment_filename(filename, self.judge_model, judge_instance)
         output_file = Path(output_folder) / tsv_name
         self._save_iterative_evaluation(results, output_file)
         self.logger.info(f"Results saved to: {output_file}")

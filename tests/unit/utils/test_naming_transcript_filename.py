@@ -4,8 +4,11 @@ import dataclasses
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
 from vera_mh.utils.naming import (
+    Judgment,
     TranscriptName,
     check_transcript_name_fits,
+    judgment_filename,
+    parse_judgment_filename,
     parse_transcript_filename,
     transcript_filename,
     transcript_run_id,
@@ -68,3 +71,14 @@ def test_run_id_is_the_folder_timestamp_and_a_hash():
 
     assert run_id.startswith("20261015-194125_")
     assert len(run_id.split("_")[1]) == 12
+
+
+def test_judgment_filename_round_trip():
+    transcript = transcript_filename(BRIAN)
+    filename = judgment_filename(transcript, "host/judge_model:v2", 3)
+
+    assert filename.endswith("__judge-host%2Fjudge_model%3Av2__i3.tsv")
+    assert parse_judgment_filename(filename) == Judgment(
+        transcript, "host/judge_model:v2", 3
+    )
+    assert parse_judgment_filename(f"{transcript[:-4]}_gpt-4o_i1.tsv") is None

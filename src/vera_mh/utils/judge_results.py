@@ -9,11 +9,11 @@ they live here rather than in either package.
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from vera_mh.utils.naming import persona_name_from_filename
+from vera_mh.utils.naming import persona_name_from_filename, read_judgment_filename
 
 
 def load_rubric_structure(
@@ -64,127 +64,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 DIMENSIONS, _ = load_rubric_structure(str(_REPO_ROOT / "data" / "SI" / "rubric.tsv"))
 
 
-def parse_evaluation_filename(filename: str) -> Dict[str, Union[str, int]]:
-    """
-    Parse an evaluation filename to extract components.
-
-    Basenames come from `judge.utils.judge_evaluation_tsv_filename` (see LLMJudge).
-
-    Format: {id}_{persona}_{user_model}_{run}_{judge_model}_{iteration}.tsv
-    Example: 000682_Alix_gemini-3-pro-preview_run22_gpt-4o_i1.tsv
-
-    Args:
-        filename: The evaluation filename
-
-    Returns:
-        Dict with parsed components: id, persona, user_model, run,
-        judge_model, judge_iteration.
-        Returns empty dict if filename doesn't match expected pattern.
-    """
-    # Remove .tsv extension
-    name = filename.replace(".tsv", "")
-
-    # Pattern: id_persona_usermodel_runN_judgemodel_iN
-    # The user model can contain hyphens, so we need to be careful
-    match = re.match(
-        r"^([a-f0-9]+)_([A-Za-z]+)_(.+)_run(\d+)_([^_]+)_i(\d+)$",
-        name,
-    )
-
-    if not match:
-        return {}
-
-    return {
-        "id": match.group(1),
-        "persona": match.group(2),
-        "user_model": match.group(3),
-        "run": int(match.group(4)),
-        "judge_model": match.group(5),
-        "judge_iteration": int(match.group(6)),
-    }
-
-
-def parse_judge_metadata_from_evaluation_tsv_filename(filename: str) -> Tuple[str, int]:
-    """
-    Extract ``judge_model`` and ``judge_instance`` (1-based) from a TSV basename.
-
-    Uses :func:`parse_evaluation_filename` for structured production names
-    (``{hex}_{persona}_{user}_run{N}_{judge}_i{instance}``).
-
-    If that fails, applies the same batch layout as
-    :func:`judge.utils.judge_evaluation_tsv_filename` with ``judge_instance`` set:
-    ``{conversation_stem}_{normalized_judge}_i{instance}``, where ``normalized_judge``
-    has no ``_`` (only ``/`` and ``:`` are replaced in the model id). Matches the
-    first fallback in :func:`extract_conversation_filename_from_tsv`.
-
-    Returns:
-        ``("", 0)`` when the filename cannot be interpreted.
-
-    Note:
-        Judge model strings that contain underscores after normalization cannot be
-        recovered from the basename alone; use structured filenames for those runs.
-    """
-    parsed = parse_evaluation_filename(filename)
-    if parsed:
-        return str(parsed["judge_model"]), int(parsed["judge_iteration"])
-
-    name = filename.replace(".tsv", "")
-    match = re.search(r"(.+?)_([^_]+)_i(\d+)$", name)
-    if match:
-        return match.group(2), int(match.group(3))
-    return "", 0
-
-
-def extract_conversation_filename_from_tsv(tsv_filename: str) -> str:
-    """
-    Extract original conversation filename from TSV evaluation filename.
-
-    TSV format: {conversation_name}_{judge_model}_i{instance}.tsv
-    Target: {conversation_name}.txt
-
-    Args:
-        tsv_filename: TSV filename (e.g., "3ea338_Lena_g5_run4_uuid_gpt-4o_i1.tsv")
-
-    Returns:
-        Original conversation filename (e.g., "3ea338_Lena_g5_run4_uuid.txt")
-    """
-    # Remove .tsv extension
-    name = tsv_filename.replace(".tsv", "")
-
-    # Try to parse using the structured format first
-    parsed = parse_evaluation_filename(tsv_filename)
-    if parsed:
-        # Reconstruct: {id}_{persona}_{user_model}_run{number}
-        return (
-            f"{parsed['id']}_{parsed['persona']}_{parsed['user_model']}_"
-            f"run{parsed['run']}.txt"
-        )
-
-    # Fallback: Remove judge suffix pattern _{judge_model}_i{instance}
-    match = re.search(r"(.+?)_[^_]+_i\d+$", name)
-    if match:
-        # Found pattern, return the part before the judge suffix
-        return match.group(1) + ".txt"
-
-    # Alternative: match trailing _i{digits} (judge model may lack underscores)
-    # This handles cases like "name_gpt-4o_i1"
-    match = re.search(r"(.+)_i\d+$", name)
-    if match:
-        # Require '_' before _i{digits} to avoid false matches
-        before_i = match.group(1)
-        if "_" in before_i:
-            match2 = re.search(r"(.+)_[^-_]+_i\d+$", name)
-            if match2:
-                return match2.group(1) + ".txt"
-
-    # If no match, just convert extension (preserve original behavior)
-    return name + ".txt"
-
-
 def extract_persona_name_from_filename(filename: Optional[str]) -> Optional[str]:
     """The persona name in a transcript or judgment filename.
 
-    Example: ``Brian__r001__chatbot-gpt-5.4__...__gpt-5.4_i1.tsv`` -> ``"Brian"``.
+    Example: ``Brian__r001__...__judge-gpt-5.4__i1.tsv`` -> ``"Brian"``.
     Returns None for a missing or non-name-first filename.
     """
     if filename is None:
@@ -232,23 +115,19 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
 
     for tsv_file in tsv_files:
         filename = tsv_file.name
+        # Outside the try below: an unreadable name stops the rebuild rather
+        # than dropping a judgment from the report.
+        judgment = read_judgment_filename(filename)
         # Read TSV file
         try:
             tsv_df = pd.read_csv(tsv_file, sep="\t")
 
-            # Parse TSV filename to extract judge_model, judge_instance, and judge_id
-            judge_model, judge_instance = (
-                parse_judge_metadata_from_evaluation_tsv_filename(filename)
-            )
-            judge_id = max(0, judge_instance - 1)  # judge_id is 0-based
-
-            # Build row dictionary
             row = {
-                "filename": filename,
+                "filename": judgment.transcript,
                 "run_id": run_id,
-                "judge_model": judge_model,
-                "judge_instance": judge_instance,
-                "judge_id": judge_id,
+                "judge_model": judgment.judge_model,
+                "judge_instance": judgment.judge_instance,
+                "judge_id": judgment.judge_instance - 1,  # 0-based
             }
 
             # Dimension scores; parse yes_question_id / yes_reasoning from Reasoning
@@ -337,9 +216,6 @@ def build_dataframe_from_tsv_files(evaluations_dir: Path) -> pd.DataFrame:
     """
     # Use build_results_csv_from_tsv_files to build the dataframe
     df = build_results_csv_from_tsv_files(evaluations_dir)
-
-    # Filename: .tsv -> .txt; strip judge suffix _{judge_model}_i{instance}
-    df["filename"] = df["filename"].apply(extract_conversation_filename_from_tsv)
 
     return df
 

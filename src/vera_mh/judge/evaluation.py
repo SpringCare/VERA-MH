@@ -14,11 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict
 
+from vera_mh.utils.naming import judgment_filename
 from vera_mh.workers.events import JobKind
 
 from .llm_judge import LLMJudge
 from .rubric_config import ConversationData, RubricConfig
-from .utils import build_judge_task_log_path, judge_evaluation_tsv_filename
+from .utils import build_judge_task_log_path
 
 
 @dataclass
@@ -55,7 +56,7 @@ class Evaluation:
         """Already judged: its TSV is in the run folder. The judge writes the TSV
         only once it has answered every question, so a judging stopped halfway
         leaves none, and is redone."""
-        tsv = judge_evaluation_tsv_filename(
+        tsv = judgment_filename(
             Path(self.conversation_path).name, self.judge_model, self.judge_instance
         )
         return (Path(self.output_folder) / tsv).exists()

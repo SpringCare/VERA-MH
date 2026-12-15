@@ -280,6 +280,7 @@ def run_generate(work: Path, create_llm: Callable[..., Any]) -> Path:
 RANDOM_TAG = re.compile(r"^[0-9a-f]{6}_")
 # The run ID in a name-first filename: a timestamp and a 12-character hash.
 RUN_ID = re.compile(r"\d{8}-\d{6}_[0-9a-f]{12}")
+JUDGE_SUFFIX = re.compile(r"__judge-(.+)__i(\d+)")
 
 
 def recorded_name(filename: str) -> str:
@@ -293,6 +294,8 @@ def recorded_name(filename: str) -> str:
     name, repeat, _chatbot, user, _target, rest = fields
     user = unquote(user.removeprefix("user-"))
     rest = RUN_ID.sub("", rest, count=1)
+    # Recorded judgments end in _{judge}_i{instance}.
+    rest = JUDGE_SUFFIX.sub(r"_\1_i\2", rest)
     return f"{unquote(name)}_{user}_run{int(repeat[1:])}{rest}"
 
 

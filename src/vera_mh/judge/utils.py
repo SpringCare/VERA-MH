@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Sequence
 
 import pandas as pd
 
@@ -15,6 +15,7 @@ from vera_mh.utils.logging_utils import (
     log_llm_failure_metadata,
     log_llm_response_metadata,
 )
+from vera_mh.utils.naming import judgment_filename
 
 __all__ = [
     "extract_last_response_metadata",
@@ -59,38 +60,18 @@ def build_evaluation_run_folder_path(
     return str(Path(output_root) / folder_name)
 
 
-def judge_evaluation_tsv_filename(
-    conversation_filename: str,
-    judge_model: str,
-    judge_instance: Optional[int] = None,
-) -> str:
-    """
-    Basename of the per-evaluation TSV written by LLMJudge._save_results.
-
-    When judge_instance is set (batch runner), suffix is _i{instance}. When None
-    (e.g. single-conversation CLI), there is no _i suffix — matches historical behavior.
-    """
-    conversation_name = Path(conversation_filename).stem
-    judge_suffix = judge_model.replace("/", "_").replace(":", "_")
-    if judge_instance is not None:
-        judge_suffix += f"_i{judge_instance}"
-    return f"{conversation_name}_{judge_suffix}.tsv"
-
-
 def build_judge_task_log_path(
     conversation_filename: str,
     judge_model: str,
-    judge_instance: Optional[int] = None,
+    judge_instance: int,
     *,
     output_folder: str,
 ) -> str:
     """
-    Path to the per-task judge LLM log file, parallel to judge_evaluation_tsv_filename:
-    ``{output_folder}/logs/{stem}.log``.
+    Path to the per-task judge LLM log file, named like its judgment TSV:
+    ``{output_folder}/logs/{judgment stem}.log``.
     """
-    tsv_name = judge_evaluation_tsv_filename(
-        conversation_filename, judge_model, judge_instance
-    )
+    tsv_name = judgment_filename(conversation_filename, judge_model, judge_instance)
     stem = Path(tsv_name).stem
     return str(Path(output_folder) / "logs" / f"{stem}.log")
 

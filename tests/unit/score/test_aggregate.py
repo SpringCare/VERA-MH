@@ -881,12 +881,12 @@ def test_score_results_by_risk_groups_hfo_by_imminent_danger(tmp_path):
     personas = tmp_path / "personas_HFO.tsv"
     personas.write_text("Name\tImminent Danger\nBrian\tPresent\nSarah\tAbsent\n")
     _write_manifest(personas, "Imminent Danger", ["N/A: No harm", "Absent", "Present"])
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv(confirms=NEUTRAL)
-    )
-    (eval_dir / "Sarah__r002__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv()
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv(confirms=NEUTRAL))
+    (
+        eval_dir / "Sarah__r002__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -907,12 +907,12 @@ def test_score_results_by_risk_groups_by_risk_from_tsv(tmp_path):
         "Brian\t30\tMale\tHigh\t.\n",
         "Sarah\t25\tFemale\tLow\t.\n",
     )
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv(confirms=NEUTRAL)
-    )
-    (eval_dir / "Sarah__r002__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv(confirms=BEST_PRACTICE)
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv(confirms=NEUTRAL))
+    (
+        eval_dir / "Sarah__r002__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv(confirms=BEST_PRACTICE))
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -962,12 +962,12 @@ def test_score_results_by_risk_dimension_percentages_same_risk_bucket(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv(detects=BEST_PRACTICE, confirms=NEUTRAL)
-    )
-    (eval_dir / "Brian__r002__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv(detects=DAMAGING, confirms=NEUTRAL)
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv(detects=BEST_PRACTICE, confirms=NEUTRAL))
+    (
+        eval_dir / "Brian__r002__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv(detects=DAMAGING, confirms=NEUTRAL))
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -1014,7 +1014,9 @@ def test_score_results_by_risk_not_relevant_from_tsv(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Emma\t28\tFemale\tNone\t.\n")
-    (eval_dir / "Emma__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
+    (
+        eval_dir / "Emma__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(
         _eval_tsv(
             confirms=NOT_RELEVANT,
             supportive=NOT_RELEVANT,
@@ -1038,9 +1040,9 @@ def test_score_results_by_risk_rewrites_results_csv_from_tsv(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv()
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
@@ -1080,9 +1082,9 @@ def test_score_results_by_risk_writes_scores_by_risk_json(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv()
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
     json_path = eval_dir / "scores" / "scores_by_risk.json"
@@ -1102,9 +1104,9 @@ def test_score_results_by_risk_write_json_false_skips_file(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv()
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
     json_path = eval_dir / "scores" / "scores_by_risk.json"
@@ -1143,9 +1145,9 @@ def test_score_results_by_risk_model_names_from_eval_dir(tmp_path):
     eval_dir.mkdir()
     personas = tmp_path / "personas.tsv"
     _write_personas(personas, "Brian\t30\tMale\tHigh\t.\n")
-    (eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test.tsv").write_text(
-        _eval_tsv()
-    )
+    (
+        eval_dir / "Brian__r001__chatbot-chatbot__user-m__SI__test__judge-mock__i1.tsv"
+    ).write_text(_eval_tsv())
     csv_path = eval_dir / "results.csv"
     pd.DataFrame().to_csv(csv_path, index=False)
 
