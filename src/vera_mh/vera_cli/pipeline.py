@@ -416,12 +416,15 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
     scoring = pipeline_run.scoring.complete(
         results=str(Path(evaluation_folder) / "results.csv"), output=None
     )
-    run_scoring(
+    _, score_dir = run_scoring(
         results_csv=scoring.results,
         output_json=scoring.output,
         personas_tsv=scoring.personas,
         skip_risk_analysis=scoring.skip_risk_analysis,
     )
+    print(f"\nGeneration  {Path(run_folder).resolve()}/")
+    print(f"Evaluation  {Path(evaluation_folder).resolve()}/")
+    print(f"Scores      {score_dir.resolve()}/")
     return evaluation_folder
 
 

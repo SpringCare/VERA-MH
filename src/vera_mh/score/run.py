@@ -125,7 +125,8 @@ def run_scoring(
 
     scores_dir = scores_output_dir(str(results_csv_path))
     json_path = Path(output_json) if output_json else scores_dir / "scores.json"
-    print(f"\n✅ Scores saved to: {json_path}")
+    print(f"\n✅ Scores saved to: {json_path.resolve()}")
+    print(f"  Score folder: {scores_dir.resolve()}/")
 
     create_visualizations(results, scores_dir / "scores_visualization.png")
 

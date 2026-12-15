@@ -322,7 +322,13 @@ def outputs(run_folder: Path) -> dict[str, str]:
     writer.writerows(rows)
     found["results.csv"] = table.getvalue()
 
-    scores = evaluation / "scores" / "scores.json"
+    scores = (
+        run_folder.parents[1]
+        / "score"
+        / run_folder.name
+        / evaluation.name
+        / "scores.json"
+    )
     found["scores.json"] = scores.read_text(encoding="utf-8")
     return found
 
