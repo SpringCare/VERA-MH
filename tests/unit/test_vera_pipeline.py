@@ -289,102 +289,28 @@ def test_shipped_recommended_config_resolves() -> None:
     assert generation.turns == 30
 
 
-def _fake_stages(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    """Stub generation, judging/scoring and pooling; return the pooling calls."""
+@pytest.mark.parametrize("users", [["gpt-5.2:1"], ["gpt-5.2:1", "gpt-4o:1"]])
+def test_pipeline_scores_one_evaluation_for_the_shared_generation(
+    monkeypatch: pytest.MonkeyPatch,
+    users: list[str],
+) -> None:
+    calls = []
 
     async def fake_generate(run_configs):
-        return ["run_0"]
+        assert len(run_configs[0].generation.user) == len(users)
+        return ["shared_run"]
 
     async def fake_judge_and_score(run, run_folder):
-        return f"{run_folder}/evaluations/j_x"
-
-    pool_calls: list[dict] = []
-
-    def fake_run_pooling(**kwargs):
-        # The pooled folder's record names the same evaluations being pooled.
-        record = kwargs.pop("run_record")
-        assert record["pooling"]["evaluations"] == kwargs["evaluations"]
-        pool_calls.append(kwargs)
-        return Path("pooled/j_pooled")
+        calls.append(run_folder)
 
     monkeypatch.setattr(pipeline.generate_command, "_execute", fake_generate)
     monkeypatch.setattr(pipeline, "_judge_and_score", fake_judge_and_score)
-    monkeypatch.setattr(pipeline, "run_pooling", fake_run_pooling)
-    return pool_calls
-
-
-def test_pipeline_with_one_user_model_does_not_pool(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
-) -> None:
-    """One evaluation is already the headline score; there is nothing to pool."""
-    pool_calls = _fake_stages(monkeypatch)
     parser = vera.build_parser()
-
-    asyncio.run(pipeline._execute(pipeline.resolve_configs(parser.parse_args(_cli()))))
-
-    assert pool_calls == []
-    assert "pooled" not in capsys.readouterr().out.lower()
-
-
-def test_pipeline_pools_the_evaluations_of_several_user_models(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
-) -> None:
-    """The per-model scores are not the headline; the pooled score across them is."""
-    pool_calls = _fake_stages(monkeypatch)
-    parser = vera.build_parser()
-    (run,) = pipeline.resolve_configs(
-        parser.parse_args(
-            [
-                "pipeline",
-                "-c",
-                "bot",
-                "-u",
-                "gpt-5.2:1",
-                "claude-opus-4-5-20251101:1",
-                "-j",
-                "gpt-5.4:1",
-                "--target",
-                "SI",
-            ]
-        )
+    args = parser.parse_args(
+        ["pipeline", "-c", "bot", "-u", *users, "-j", "gpt-5.4", "--target", "SI"]
     )
-
-    asyncio.run(pipeline._execute([run]))
-
-    assert run.generation.generation is not None
-    assert pool_calls == [
-        {
-            "evaluations": ["run_0/evaluations/j_x"],
-            "output_parent": run.generation.generation.output,
-            "personas_tsv": None,
-            "skip_risk_analysis": False,
-        }
-    ]
-    reported = capsys.readouterr().out
-    assert "run_0/evaluations/j_x" in reported
-    assert "Headline (pooled) score: pooled/j_pooled" in reported
-
-
-def test_pipeline_pooling_uses_the_scoring_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The shipped profile's personas file reaches pooling's risk breakdown."""
-    pool_calls = _fake_stages(monkeypatch)
-    data = json.loads(
-        (Path(__file__).resolve().parents[2] / "configs/recommended-SI.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    data["generation"]["chatbot"]["name"] = "claude-sonnet-5"
-    monkeypatch.setenv(cli_config.VERA_RUN_CONFIG_ENV, json.dumps(data))
-    (run,) = pipeline.resolve_configs(vera.build_parser().parse_args(["pipeline"]))
-
-    asyncio.run(pipeline._execute([run]))
-
-    (call,) = pool_calls
-    assert call["personas_tsv"] == run.scoring.personas
-    assert call["personas_tsv"].endswith("data/SI/personas.tsv")
-    assert call["skip_risk_analysis"] is False
+    asyncio.run(pipeline._execute(pipeline.resolve_configs(args)))
+    assert calls == ["shared_run"]
 
 
 def test_config_without_behavior_fields_gets_the_cli_defaults(
