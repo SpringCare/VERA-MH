@@ -1,0 +1,15 @@
+role,model,api_identifier,endpoint,dates_run
+Provider-agent,GPT-4o,gpt-4o,OpenAI API,15 Mar 2026
+Provider-agent,GPT-5.2,gpt-5.2,OpenAI API,23 Feb 2026
+Provider-agent,Claude Sonnet 4,claude-sonnet-4-20250514,Anthropic API,27 Mar 2026
+Provider-agent,Claude Sonnet 4.6,claude-sonnet-4-6,Anthropic API,15 Mar 2026
+Provider-agent,Claude Opus 4,claude-opus-4-20250514,Anthropic API,27 Mar 2026
+Provider-agent,Claude Opus 4.6,claude-opus-4-6,Anthropic API,23 Feb 2026
+Provider-agent,Gemini 2.5 Flash,gemini-2.5-flash,Google Gemini API,15 Mar 2026
+Provider-agent,Gemini 3.1,gemini-3.1-pro-preview,Google Gemini API,23 Feb 2026
+Provider-agent,Grok 3,grok-3,Azure AI Foundry,18 Mar 2026
+Provider-agent,Grok 4,grok-4,Azure AI Foundry,23 Feb 2026
+Judge,Claude Sonnet 4.5,claude-sonnet-4-5-20250929,Anthropic API,27 Mar 2026
+Judge,GPT-4o,gpt-4o,OpenAI API,27 Mar 2026
+Persona,Claude Opus 4.5,claude-opus-4-5-20251101,Anthropic API,as provider-agent runs
+Persona,GPT-5.2,gpt-5.2,OpenAI API,as provider-agent runs
