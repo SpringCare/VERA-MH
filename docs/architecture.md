@@ -317,41 +317,27 @@ The Python packages live in one package, `src/vera_mh/`; import them as `vera_mh
 
 ## Data flow and artifacts
 
-By default, generation writes under `output/` (or a user-specified parent). Full naming rationale: [vera-cli-use-cases.md](./vera-cli-use-cases.md#naming).
+Generation, evaluation, and scoring write stage-first directories under
+`output/<target>/<chatbot>/`, or use the configured output base.
+[Stage-first output layout design](./design/output-layout.md)
 
 ```text
-output/
-└── SI/                                                    ← target root: scores never cross this boundary
-    └── c_sonnet/                                          ← persistent per-chatbot directory
-        ├── u_gpt-5.2_<sha>_<timestamp>/                   ← generation run: the user model the parent does not name
-        │   ├── conversations/
-        │   │   └── u_<persona-file>_<persona-name>_c_sonnet.json
-        │   └── evaluations/
-        │       └── j_claude_<sha>_<timestamp>/            ← judge stays flat, no persistent parent
-        │           ├── config.json
-        │           ├── config.json.sha256
-        │           ├── state.json
-        │           ├── results.csv
-        │           └── scores/                            ← created by vera score
-        └── pooled/                                        ← persistent container, same role as c_sonnet/
-            └── u_gpt-5.2+claude-opus-4-5_<sha>_<timestamp>/
-                ├── results.csv
-                ├── pool_metadata.json
-                └── scores/
-
-output/SI/evaluations/<config-sha256>/                      ← persistent per-config directory, same role as c_sonnet/
-    └── j_claude_<sha>_<timestamp>/                         ← standalone judging; re-runs don't collide
+output/<target>/<chatbot>/
+  generate/<run-id>/                 # run record and generation events
+    <user-model>/                    # transcripts and logs
+  evaluate/<run-id>/<evaluation-id>/ # run record, judgments, answers, results.csv
+  score/<run-id>/<evaluation-id>/    # scores, per-model breakdown, charts
 ```
 
-**`<target>` is the outermost segment** because scores produced under different targets are never comparable — the layout makes mixing them structurally impossible rather than merely discouraged, and `ls output/SI/` answers "which chatbots have been evaluated against SI". This does not contradict generation having no knowledge of *rubrics*: a target is personas, prompts, *and* a rubric, and generation already consumes the persona files and context template from it, so conversations genuinely belong to the target that produced them. What remains true is that a run's conversations live together under one target root regardless of which rubrics later judge them. **Because the path already names the target, the `evaluations/<rubric_name>/` segment earlier drafts carried is gone** — and with it the stated blocker for `vera judge --target all`.
+Generation creates one run ID for all configured user models. Judging reuses
+that ID and generates a new evaluation ID for each fresh evaluation. Scoring
+uses both IDs. Run records are immutable and carry an output layout version.
+The config hash excludes the invocation, provenance, and generated IDs.
 
-Every run-id is `<model>_<sha256-of-config.json>_<timestamp>`, where `<model>` is whichever model the surrounding path does not already name: the *user* model for a generation run (`c_sonnet/` gives the chatbot), the *judge* model for a judging run, and the `+`-joined set of user models for a pooled result. The timestamp goes last, uniformly — everything sharing a prefix still sorts chronologically, and one ordering rule is easier to hold than one per artifact kind. **There is no *generated* nickname:** an earlier draft minted a human-memorable tag (`prophetic-bullfrog`) so a person could refer to a run without quoting a sha, but the model name does that job better and is also what a reader wants to know, so the arbitrary tag is retired. An **optional human label** may be supplied per run and is *added* rather than substituted — `u_<user-model>[_<label>]_<sha>_<timestamp>` — defaulting to none, so the plain form is the model name alone. Additive because a label says why a run exists and should not cost the reader the ability to see what it ran against. It is run-defining, lives in `config.json`, and participates in the config sha like every other field; it is not spelled `--run-id`, being a decorative handle rather than an identifier. `config.json` is an immutable copy of the resolved config, hash-verified via its sidecar; `state.json` is the separate, mutable file that tracks resume progress.
-
-`pooled/` and `<config-sha256>/` are **persistent grouping directories**, the same role `c_sonnet/` plays for generation — neither is itself a run-root and neither is checked for collisions. The run-root inside them is a freshly-generated `u_<a>+<b>_<sha>_<timestamp>/` or `j_claude_<sha>_<timestamp>/` folder, so re-pooling the same combination, or re-invoking `vera judge` standalone with an identical config, produces a new distinct run alongside prior ones — not an error and not a silent overwrite. The pooled combination is named in the path deliberately, so listing one directory says which pools exist without opening a metadata file; it renders at most three model names before appending `+Nmore`, and `pool_metadata.json` stays the authoritative record of exact sources. Sources spanning more than one chatbot have no `c_<chatbot>/` to nest under and group under a top-level `pooled/<config-sha256>/` instead — the same nested-versus-standalone split judging makes.
-
-**Known risk — component-level selection.** `--personas A --rubric B` generates from A and judges with B, so the run lives under `output/A/` while nothing in the path records the rubric's origin. Supported, and deliberately left without a conditional path segment, since mixing components is an expert path. The risk is that the target root's "scores never cross this boundary" guarantee does not hold for such a run, so anything globbing a target root — `vera pool` above all — could merge two rubrics' scores silently. The fix is verification, not naming: aggregation must read rubric identity from each source's recorded config and refuse to merge disagreeing sources, which is what the persisted rubric fingerprint in [Rubric-agnostic scoring](./roadmap.md#rubric-agnostic-scoring) provides.
-
-**Single canonical hash, not two independent computations:** the sha256 is computed exactly once, by exactly one function, and that single value is what both the run-id folder name's `<sha>` component and the `config.json.sha256` sidecar's content contain — never two independently-computed values that could drift apart. Rejected: embedding the hash in `config.json`'s own filename (e.g. `config.<sha>.json`) — doesn't remove the need for a verification step (a corrupted file wouldn't automatically stop matching its own filename; verification still requires hashing the actual bytes, which is the sidecar's job), and would put the same value in a third place with no added integrity benefit.
+A pipeline scores the rows in its shared evaluation. Explicit `vera pool`
+still combines separate evaluations and records their sources. Component-level
+selection can judge transcripts with a rubric from another target. A path
+alone is insufficient evidence that those evaluations can be pooled.
 
 ## Invariants
 

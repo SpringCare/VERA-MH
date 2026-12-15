@@ -33,10 +33,10 @@ from pathlib import Path
 from typing import Any
 
 from vera_mh.utils.config_schema import RunConfig
+from vera_mh.utils.naming import RUN_CONFIG_FILE as RECORD_FILE
+from vera_mh.utils.naming import RUN_CONFIG_HASH_FILE as HASH_FILE
 
 FORMAT_VERSION = 1
-RECORD_FILE = "config.json"
-HASH_FILE = "config.json.sha256"
 
 # Top-level keys a run record adds to a run config. `--config` accepts them so
 # a record can be run again.

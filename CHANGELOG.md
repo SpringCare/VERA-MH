@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Combined and per-user-model scores**—The pipeline writes one combined score from all evaluation rows in the run, with a `by_user_model` breakdown in `scores.json`. Use `vera pool` to combine separate evaluations.
+
 - **One run for all user models**—A generation writes every configured user model under a single run ID. Judging the generation root covers every model and records `user_model` on its results rows.
 
 - **External transcript destinations**—`vera judge` takes `--chatbot` for external transcripts and defaults the evaluation grouping folder to the input directory name. Use `--run-folder` to choose another name. Each evaluation still gets a distinct ID.

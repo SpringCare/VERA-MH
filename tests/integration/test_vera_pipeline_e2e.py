@@ -279,6 +279,7 @@ def test_pipeline_scores_two_user_models_together_with_mocked_llms(
     score_folder = chatbot / "score" / generation.name / evaluation.name
     scores = json.loads((score_folder / "scores.json").read_text())
     assert scores["summary"]["total_conversations"] == 2
+    assert set(scores["by_user_model"]) == {"mock-user-a", "mock-user-b"}
     assert "vera_score" in scores["aggregates"]
     assert str(score_folder.resolve()) in capsys.readouterr().out
     assert not list((tmp_path / "output").glob("j_*"))
@@ -330,4 +331,5 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
     scores = chatbot / "score" / run_folder.name / evaluation.name
     report = json.loads((scores / "scores.json").read_text())
     assert "vera_score" in report["aggregates"]
+    assert set(report["by_user_model"]) == set(USER_MODELS)
     assert str(scores.resolve()) in stdout

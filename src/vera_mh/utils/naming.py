@@ -7,6 +7,19 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import unquote
 
+RUN_CONFIG_FILE = "config.json"
+RUN_CONFIG_HASH_FILE = "config.json.sha256"
+EVENTS_FILE = "events.jsonl"
+LOGS_DIR = "logs"
+RESULTS_FILE = "results.csv"
+ANSWERS_DIR_NAME = "answers"
+ANSWERS_TSV_NAME = "answers.tsv"
+CONVERSATIONS_DIR_NAME = "by_question"
+SCORES_FILE = "scores.json"
+SCORES_BY_RISK_FILE = "scores_by_risk.json"
+SCORES_CHART = "scores_visualization.png"
+SCORES_BY_RISK_CHART = "scores_by_risk_visualization.png"
+
 
 def model_token_for_run_folder(model_name: str) -> str:
     """Normalize a model id for p_/a_ segments in generation run folder names."""

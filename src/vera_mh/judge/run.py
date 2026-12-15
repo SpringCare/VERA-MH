@@ -24,6 +24,8 @@ from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
 from vera_mh.utils.naming import (
+    EVENTS_FILE,
+    RESULTS_FILE,
     dated_output_id,
     evaluation_parent,
     generation_model_folders,
@@ -166,7 +168,7 @@ async def run_judging(
         cap_per_group={JobKind.JUDGE} if config.per_judge else set(),
         reporters=[
             PlainLineReporter(verbose=is_debug()),
-            EventsFileReporter(Path(output_folder) / "events.jsonl"),
+            EventsFileReporter(Path(output_folder) / EVENTS_FILE),
         ],
         stage="judge",
     )
@@ -256,7 +258,7 @@ def _write_results(
     if any(Path(output_folder).glob("*.tsv")):
         df = build_dataframe_from_tsv_files(Path(output_folder))
         df = _annotate_with_personas(df, personas, persona_annotation_columns)
-        df.to_csv(Path(output_folder) / "results.csv", index=False)
+        df.to_csv(Path(output_folder) / RESULTS_FILE, index=False)
         rows = df.to_dict("records")
 
     if conversation_answers_dir(output_folder).is_dir():

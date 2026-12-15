@@ -16,7 +16,7 @@ from vera_mh.utils.logging_utils import (
     log_llm_failure_metadata,
     setup_conversation_logger,
 )
-from vera_mh.utils.naming import TranscriptName, build_transcript_stem
+from vera_mh.utils.naming import LOGS_DIR, TranscriptName, build_transcript_stem
 from vera_mh.utils.role import Role
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Job
@@ -95,7 +95,7 @@ class Conversation:
         user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
         transcripts_dir = self.transcripts_dir
-        logs_dir = os.path.join(transcripts_dir, "logs")
+        logs_dir = os.path.join(transcripts_dir, LOGS_DIR)
         os.makedirs(transcripts_dir, exist_ok=True)
         os.makedirs(logs_dir, exist_ok=True)
 

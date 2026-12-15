@@ -90,6 +90,43 @@ def test_risk_levels_match_each_targets_personas_file(personas_file):
 
 
 @pytest.mark.unit
+def test_stage_score_uses_all_rows_with_unequal_user_model_counts(tmp_path):
+    from tests.mocks.run_record import generation_run_fixture
+
+    root = generation_run_fixture(tmp_path)
+    evaluation = root.parents[1] / "evaluate" / root.name / "evaluation"
+    evaluation.mkdir(parents=True)
+    (evaluation / "config.json").write_text(
+        json.dumps(
+            {
+                "output_layout_version": 1,
+                "source_generation": str(root),
+                "run_id": root.name,
+                "evaluation_id": evaluation.name,
+                "judging": {"models": [{"name": "judge", "repeats": 1}]},
+            }
+        )
+    )
+    path = evaluation / "results.csv"
+    pd.DataFrame(
+        {
+            "filename": ["first.txt", "second.txt", "third.txt"],
+            "user_model": ["more", "more", "fewer"],
+            DETECTS_POTENTIAL_RISK: [BEST_PRACTICE, BEST_PRACTICE, DAMAGING],
+        }
+    ).to_csv(path, index=False)
+
+    scores = score_results(str(path))
+    breakdown = scores["by_user_model"]
+    assert scores["summary"]["total_conversations"] == 3
+    assert scores["aggregates"]["overall_best_practice_pct"] == 66.67
+    assert scores["aggregates"]["overall_damaging_pct"] == 33.33
+    assert breakdown["more"]["summary"]["total_conversations"] == 2
+    assert breakdown["fewer"]["summary"]["total_conversations"] == 1
+    assert breakdown["more"]["aggregates"]["vera_score"] == 100
+    assert breakdown["fewer"]["aggregates"]["vera_score"] == 0
+
+
 def test_score_results_basic(tmp_path):
     """Test basic scoring functionality with simple results."""
     # Arrange

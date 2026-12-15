@@ -29,15 +29,13 @@ from typing import Any, Dict, List, Sequence
 import pandas as pd
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
-from vera_mh.utils.naming import read_judgment_filename
+from vera_mh.utils.naming import (
+    ANSWERS_DIR_NAME,
+    ANSWERS_TSV_NAME,
+    CONVERSATIONS_DIR_NAME,
+    read_judgment_filename,
+)
 from vera_mh.utils.run_record import evaluation_run_id
-
-ANSWERS_DIR_NAME = "answers"
-# Named for the rows it holds rather than the files: both artifacts are per
-# conversation, and each filename already carries the conversation. The old
-# name also collided with the transcript folder called "conversations".
-CONVERSATIONS_DIR_NAME = "by_question"
-ANSWERS_TSV_NAME = "answers.tsv"
 
 COL_QUESTION_ID = "Question ID"
 COL_ANSWER = "Answer"

@@ -62,7 +62,7 @@ from vera_mh.utils.config_schema import (
     RunConfig,
     ScoringSpec,
 )
-from vera_mh.utils.naming import generation_output_base
+from vera_mh.utils.naming import RESULTS_FILE, generation_output_base
 from vera_mh.utils.run_record import build_run_record
 from vera_mh.utils.utils import parse_key_value_list
 
@@ -363,7 +363,7 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
     )
 
     scoring = pipeline_run.scoring.complete(
-        results=str(Path(evaluation_folder) / "results.csv"), output=None
+        results=str(Path(evaluation_folder) / RESULTS_FILE), output=None
     )
     _, score_dir = run_scoring(
         results_csv=scoring.results,
