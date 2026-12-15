@@ -233,6 +233,50 @@ def test_standalone_judging_reuses_generation_run(
 
 
 @pytest.mark.integration
+def test_external_transcripts_can_override_the_run_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    conv = tmp_path / "exports" / "acme_batch3"
+    conv.mkdir(parents=True)
+    (conv / "Brian.txt").write_text("user: Hello\nchatbot: Hi!", encoding="utf-8")
+    output = tmp_path / "output"
+    chatbot = output / "SI" / "mock-bot"
+    args = [
+        "judge",
+        "--conversations",
+        str(conv),
+        "--target",
+        "SI",
+        "--chatbot",
+        "mock-bot",
+        "-j",
+        "mock-judge",
+        "-o",
+        str(output),
+    ]
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert vera.main(args) == 0
+        assert vera.main(args) == 0
+        assert vera.main(args + ["--run-folder", "december-smoke"]) == 0
+    assert len(list((chatbot / "evaluate" / "acme_batch3").iterdir())) == 2
+    (evaluation,) = (chatbot / "evaluate" / "december-smoke").iterdir()
+    record = json.loads((evaluation / "config.json").read_text())
+    assert record["external_input"] == str(conv.resolve())
+    assert record["run_id"] == "december-smoke"
+    assert (
+        vera.main(
+            ["score", "-r", str(evaluation / "results.csv"), "--skip-risk-analysis"]
+        )
+        == 0
+    )
+    assert (
+        chatbot / "score" / "december-smoke" / evaluation.name / "scores.json"
+    ).is_file()
+
+
+@pytest.mark.integration
 @pytest.mark.timeout(60)
 def test_pipeline_pools_two_user_models_with_mocked_llms(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

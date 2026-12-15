@@ -10,6 +10,7 @@ Tests the full workflow of evaluating conversations including:
 - Metadata extraction from filenames
 """
 
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
@@ -18,7 +19,7 @@ import pandas as pd
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
-from tests.mocks.run_record import minimal_run_record
+from tests.mocks.run_record import existing_external_evaluation, minimal_run_record
 from vera_mh.judge.answers import (
     answer_column,
     answers_tsv_path,
@@ -31,11 +32,17 @@ from vera_mh.judge.rubric_config import (
     RubricConfig,
     load_conversations,
 )
-from vera_mh.judge.run import run_judging
+from vera_mh.judge.run import run_judging as _run_judging
 from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.loop import JobLoop
+
+
+async def run_judging(config, *, into=None, **kwargs):
+    if into is not None:
+        existing_external_evaluation(into, config)
+    return await _run_judging(config, into=into, **kwargs)
 
 
 def judging_config(
@@ -70,6 +77,7 @@ def judging_config(
         max_concurrent=max_concurrent,
         per_judge=per_judge,
         conversations=[conversations],
+        external_chatbot="mock-chatbot",
         output=output,
     )
 
@@ -402,7 +410,7 @@ class TestRunJudging:
         assert len(results) == 2
 
         # Verify output folder created
-        output_folders = list(Path(output_root).glob("j_mock-judgex1_*"))
+        output_folders = list(Path(output_root).glob("*/*/evaluate/*/*"))
         assert len(output_folders) == 1
 
         # Verify results.csv created
@@ -458,7 +466,7 @@ class TestRunJudging:
             run_record=minimal_run_record(),
         )
 
-        output_folder = next(Path(output_root).glob("j_mock-judgex1_*"))
+        output_folder = next(Path(output_root).glob("*/*/evaluate/*/*"))
 
         answers_tsv = answers_tsv_path(output_folder)
         assert answers_tsv.exists()
@@ -698,14 +706,12 @@ class TestRunJudging:
         )
 
         # Find generated output folder
-        output_folders = list(Path(output_root).glob("j_mock-judgex1_*"))
+        output_folders = list(Path(output_root).glob("*/*/evaluate/*/*"))
         assert len(output_folders) == 1
 
-        folder_name = output_folders[0].name
-        # Should contain judge model name with instance count
-        assert "mock-judgex1" in folder_name
-        # Should contain conversation folder name
-        assert "conversations" in folder_name
+        evaluation = output_folders[0]
+        assert re.fullmatch(r"\d{8}-\d{6}_\d{6}_[0-9a-f]{12}", evaluation.name)
+        assert evaluation.parent.name == "conversations"
 
 
 @pytest.mark.integration
@@ -1249,11 +1255,9 @@ class TestMultipleJudgeModels:
         assert len(results) == 6
 
         # Check output folder naming includes both models
-        output_folders = list(Path(output_root).glob("j_*"))
+        output_folders = list(Path(output_root).glob("*/*/evaluate/*/*"))
         assert len(output_folders) == 1
-        folder_name = output_folders[0].name
-        assert "mock-judge-1x2" in folder_name
-        assert "mock-judge-2x1" in folder_name
+        assert output_folders[0].parent.name == conv_folder.name
 
         # Check results.csv
         results_csv = output_folders[0] / "results.csv"

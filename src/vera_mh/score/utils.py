@@ -398,6 +398,14 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
     evaluation = path.parent if path.is_file() else path
     if evaluation.parent.parent.name == "evaluate":
         record = read_layout_record(evaluation)
+        if "source_generation" not in record:
+            return {
+                "judge": judge_model_label(record["judging"]["models"]).replace(
+                    "_", " "
+                ),
+                "persona": "Unknown",
+                "agent": record["output_chatbot"],
+            }
         source = read_layout_record(Path(record["source_generation"]))["generation"]
         return {
             "judge": judge_model_label(record["judging"]["models"]).replace("_", " "),

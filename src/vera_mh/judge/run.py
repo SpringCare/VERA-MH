@@ -13,7 +13,6 @@ conventions out of the domain.
 
 from __future__ import annotations
 
-import os
 import shlex
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -28,6 +27,7 @@ from vera_mh.utils.naming import (
     dated_output_id,
     evaluation_parent,
     read_judgment_filename,
+    validate_run_folder_name,
 )
 from vera_mh.utils.run_record import (
     OUTPUT_LAYOUT_VERSION,
@@ -45,7 +45,7 @@ from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
 from .answers import conversation_answers_dir, write_answers_tsv
 from .evaluation import Evaluation
 from .rubric_config import RubricConfig, load_conversations
-from .utils import add_persona_columns_to_dataframe, build_evaluation_run_folder_path
+from .utils import add_persona_columns_to_dataframe
 
 
 async def run_judging(
@@ -106,24 +106,27 @@ async def run_judging(
 
     if into is None:
         output_folder = _create_run_folder(
-            config.output,
-            judge_models,
-            extra_params,
-            folder_name,
-            run_record,
-            generation_root,
+            config, folder_name, run_record, generation_root
         )
     else:
-        # An existing run being continued, not a new run root. The evaluations
-        # already in it are skipped (`Evaluation.done`), which finds them only
-        # by their current names.
-        output_folder = into
-        if generation_root is not None:
-            source = read_layout_record(Path(output_folder))
-            if source.get("source_generation") != generation_root:
-                raise ValueError("Resume folder belongs to a different generation run")
-        else:
-            os.makedirs(output_folder, exist_ok=True)
+        output_folder = str(Path(into).resolve())
+        source = read_layout_record(Path(output_folder))
+        expected = (
+            {"source_generation": generation_root}
+            if generation_root is not None
+            else {
+                "external_input": str(Path(conversations_folder).resolve()),
+                "output_chatbot": config.external_chatbot,
+                "output_target": Path(rubric.rubric_file).resolve().parent.name,
+            }
+        )
+        if any(source.get(key) != value for key, value in expected.items()):
+            raise ValueError("Resume folder belongs to a different input or chatbot")
+        if (
+            source["judging"]["models"] != config.to_dict()["models"]
+            or source["judging"]["rubrics"] != config.to_dict()["rubrics"]
+        ):
+            raise ValueError("Resume folder judge models or rubric do not match")
         for tsv in Path(output_folder).glob("*.tsv"):
             read_judgment_filename(tsv.name)
 
@@ -172,47 +175,40 @@ async def run_judging(
 
 
 def _create_run_folder(
-    output_root: str,
-    judge_models: Dict[str, int],
-    extra_params: Dict[str, Any],
+    config: JudgingConfig,
     conversation_folder_name: str,
     run_record: Optional[Dict[str, Any]],
     generation_root: str | None,
 ) -> str:
-    """Create a new evaluation run folder under `output_root`, named after the
-    judges, their parameters, the start time, and the conversations judged."""
+    """Create a versioned evaluation for either generated or external input."""
     started_at = run_started_at()
     record = with_start_time(require_run_record(run_record), started_at)
+    record.setdefault("judging", config.to_dict())
     if generation_root is not None:
         source = read_layout_record(Path(generation_root))
         run_id = source["run_id"]
         target = source["output_target"]
         chatbot = source["generation"]["chatbot"]["name"]
-        record.update(
-            output_layout_version=OUTPUT_LAYOUT_VERSION,
-            output_target=target,
-            run_id=run_id,
-            source_generation=generation_root,
-        )
-        evaluation_id = dated_output_id(started_at, record_hash(record))
-        record["evaluation_id"] = evaluation_id
-        parent = evaluation_parent(Path(output_root).resolve(), target, chatbot, run_id)
-        return str(create_run_root(parent, evaluation_id, record))
+        record["source_generation"] = generation_root
+    else:
+        if config.external_chatbot is None:
+            raise ValueError("external conversations require a chatbot model")
+        run_id = config.run_folder or conversation_folder_name
+        validate_run_folder_name(run_id)
+        target = Path(config.rubrics[0].rubric_file).resolve().parent.name
+        chatbot = config.external_chatbot
+        record["external_input"] = str(Path(config.conversations[0]).resolve())
 
-    timestamp = started_at.strftime("%Y%m%d_%H%M%S_%f")[:-3]
-    judge_info = "_".join(f"{model}x{count}" for model, count in judge_models.items())
-    if "temperature" in extra_params:
-        judge_info += f"_temp{extra_params['temperature']}"
-    if "max_tokens" in extra_params:
-        judge_info += f"_maxtok{extra_params['max_tokens']}"
-    for key, value in extra_params.items():
-        if key not in ["temperature", "max_tokens"]:
-            judge_info += f"_{key}{value}"
-
-    new_folder = build_evaluation_run_folder_path(
-        output_root, judge_info, timestamp, conversation_folder_name or "conversations"
+    record.update(
+        output_layout_version=OUTPUT_LAYOUT_VERSION,
+        output_target=target,
+        output_chatbot=chatbot,
+        run_id=run_id,
     )
-    return str(create_run_root(output_root, Path(new_folder).name, record))
+    evaluation_id = dated_output_id(started_at, record_hash(record))
+    record["evaluation_id"] = evaluation_id
+    parent = evaluation_parent(Path(config.output).resolve(), target, chatbot, run_id)
+    return str(create_run_root(parent, evaluation_id, record))
 
 
 def _print_summary(outcomes: List[Outcome], output_folder: str) -> None:
@@ -250,7 +246,7 @@ def _write_results(
     if any(Path(output_folder).glob("*.tsv")):
         df = build_dataframe_from_tsv_files(Path(output_folder))
         df = _annotate_with_personas(df, personas, persona_annotation_columns)
-        df.to_csv(os.path.join(output_folder, "results.csv"), index=False)
+        df.to_csv(Path(output_folder) / "results.csv", index=False)
         rows = df.to_dict("records")
 
     if conversation_answers_dir(output_folder).is_dir():

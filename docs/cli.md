@@ -288,8 +288,9 @@ output/<target>/<chatbot>/
 
 Pass the generation run folder or its user-model subfolder to `vera judge --conversations`.
 Each new evaluation gets a separate evaluation ID. `vera generate --into` takes the generation
-run folder and requires layout version 1. External transcript folders still require an explicit
-`vera judge --output` destination.
+run folder and requires layout version 1. For external transcript folders, pass `vera judge --chatbot <model>`. The target comes from
+the rubric folder and the run folder defaults to the input directory's basename. Set
+`--run-folder <name>` to group those evaluations under another single folder name.
 
 ## Not built yet
 

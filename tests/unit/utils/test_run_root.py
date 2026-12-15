@@ -25,7 +25,6 @@ FOLDER_CREATION_ALLOWED = {
     ("judge/answers.py", "write_answers_tsv"): "the run's answers.tsv folder",
     ("judge/llm_judge.py", "__init__"): "the judge's log folder",
     ("judge/llm_judge.py", "_save_iterative_evaluation"): "one evaluation TSV",
-    ("judge/run.py", "run_judging"): "an existing run under --into",
     ("score/aggregate.py", "scores_output_dir"): "scores/ inside a judge run",
     ("score/aggregate.py", "save_results_json"): "scores.json",
     ("score/aggregate.py", "score_results_by_risk"): "scores_by_risk.json",

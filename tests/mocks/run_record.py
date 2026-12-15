@@ -29,3 +29,22 @@ def generation_run_fixture(output, *, chatbot="bot", user="user", run_id="sample
     }
     (run / "config.json").write_text(json.dumps(record), encoding="utf-8")
     return run
+
+
+def existing_external_evaluation(folder, config):
+    """Prepare the immutable record for tests focused on continuing its jobs."""
+    import json
+    from pathlib import Path
+
+    path = Path(folder)
+    path.mkdir(parents=True, exist_ok=True)
+    record = {
+        "output_layout_version": 1,
+        "run_id": path.name.split("__")[-1],
+        "evaluation_id": path.name,
+        "external_input": str(Path(config.conversations[0]).resolve()),
+        "output_chatbot": config.external_chatbot,
+        "output_target": Path(config.rubrics[0].rubric_file).resolve().parent.name,
+        "judging": config.to_dict(),
+    }
+    (path / "config.json").write_text(json.dumps(record), encoding="utf-8")

@@ -10,14 +10,20 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import pytest
 
-from tests.mocks.run_record import minimal_run_record
+from tests.mocks.run_record import existing_external_evaluation, minimal_run_record
 from vera_mh.judge.evaluation import Evaluation
-from vera_mh.judge.run import run_judging
+from vera_mh.judge.run import run_judging as _run_judging
 from vera_mh.judge.utils import build_judge_task_log_path
 from vera_mh.utils.config_schema import JudgingConfig, ModelSpec, RubricFiles
 from vera_mh.utils.naming import judgment_filename
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.loop import JobLoop
+
+
+async def run_judging(config, *, into=None, **kwargs):
+    if into is not None:
+        existing_external_evaluation(into, config)
+    return await _run_judging(config, into=into, **kwargs)
 
 
 def _evaluation(tmp_path: Path, fixtures_dir: Path, **changes) -> Evaluation:
@@ -73,6 +79,7 @@ def _judging_config(
         max_concurrent=None,
         per_judge=False,
         conversations=[str(conversations)],
+        external_chatbot="mock-chatbot",
         output=str(output),
     )
 

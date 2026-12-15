@@ -447,6 +447,8 @@ class JudgingConfig(JudgingSpec):
 
     conversations: list[str]
     output: str
+    external_chatbot: str | None = None
+    run_folder: str | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -467,6 +469,12 @@ class JudgingConfig(JudgingSpec):
             **super().to_dict(),
             "conversations": list(self.conversations),
             "output": self.output,
+            **(
+                {"external_chatbot": self.external_chatbot}
+                if self.external_chatbot
+                else {}
+            ),
+            **({"run_folder": self.run_folder} if self.run_folder else {}),
         }
 
 

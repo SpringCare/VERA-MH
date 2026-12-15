@@ -51,6 +51,8 @@ RECORD_ONLY_KEYS = frozenset(
         "evaluation_id",
         "source_generation",
         "output_target",
+        "output_chatbot",
+        "external_input",
     }
 )
 

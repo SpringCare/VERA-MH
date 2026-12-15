@@ -97,7 +97,8 @@ def _generation_folder_for_eval(eval_dir: Path) -> Path | None:
     """
     eval_dir = eval_dir.resolve()
     if eval_dir.parent.parent.name == "evaluate":
-        return Path(read_layout_record(eval_dir)["source_generation"])
+        source = read_layout_record(eval_dir).get("source_generation")
+        return Path(source) if source is not None else None
     parent = eval_dir.parent
     if parent.name != "evaluations":
         return None

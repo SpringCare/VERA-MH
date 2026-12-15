@@ -43,6 +43,15 @@ def generation_transcripts(run: Path, user_model: str) -> Path:
     return run / _folder_component(user_model)
 
 
+def validate_run_folder_name(name: str) -> None:
+    if not isinstance(name, str) or not name.strip() or name in {".", ".."}:
+        raise ValueError("run folder must be a single nonempty folder name")
+    if "/" in name or "\\" in name or re.search(r"[\x00-\x1f]", name):
+        raise ValueError(
+            "run folder must be a single folder name without path separators"
+        )
+
+
 def _folder_component(value: str) -> str:
     if not value:
         raise ValueError("output path components must be nonempty")
