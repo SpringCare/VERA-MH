@@ -25,6 +25,15 @@ def evaluation_parent(base: Path, target: str, chatbot: str, run_id: str) -> Pat
     return output_root(base, target, chatbot) / "evaluate" / _folder_component(run_id)
 
 
+def score_folder(chatbot_root: Path, run_id: str, evaluation_id: str) -> Path:
+    return (
+        chatbot_root
+        / "score"
+        / _folder_component(run_id)
+        / _folder_component(evaluation_id)
+    )
+
+
 def generation_output_base(run: Path) -> Path:
     """The configured output directory above target and chatbot."""
     return run.parents[3]

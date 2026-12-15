@@ -667,6 +667,11 @@ def _recorded_layout(output: Path) -> dict[Path, Path]:
         mapping[config.parent] = (
             source / "evaluations" / f"j_{label}_TIMESTAMP__{source.name}"
         )
+        evaluation = config.parent
+        score = (
+            evaluation.parents[2] / "score" / record["run_id"] / record["evaluation_id"]
+        )
+        mapping[score] = mapping[evaluation] / "scores"
     return mapping
 
 
