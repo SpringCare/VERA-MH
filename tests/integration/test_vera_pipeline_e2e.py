@@ -27,6 +27,7 @@ from tests.mocks.mock_llm import MockLLM
 from vera_mh import cli as vera
 from vera_mh.llm_clients.config import Config
 from vera_mh.llm_clients.llm_factory import LLMFactory
+from vera_mh.llm_clients.question import QuestionAnswer
 from vera_mh.utils.role import Role
 from vera_mh.vera_cli import config as cli_config
 
@@ -64,6 +65,20 @@ def _config(
         },
         "scoring": {"personas": None, "skip_risk_analysis": True},
     }
+
+
+class _FirstOptionJudge(MockLLM):
+    """A mock judge that answers every question with its first option.
+
+    `MockLLM`'s schema example always answers "Yes", which isn't an option on
+    every rubric question, and the judge no longer guesses an option for a
+    reply that matches none.
+    """
+
+    async def answer(self, prompt: str, options: list[str]) -> QuestionAnswer:
+        return QuestionAnswer(
+            answer=options[0], reasoning="Mock reasoning.", reply=options[0]
+        )
 
 
 def _mock_llm(**kwargs) -> MockLLM:
