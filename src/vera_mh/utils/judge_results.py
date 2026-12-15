@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from vera_mh.utils.naming import parse_judgment_filename, persona_name_from_filename
+from vera_mh.utils.naming import persona_name_from_filename, read_judgment_filename
 
 
 def load_rubric_structure(
@@ -115,14 +115,12 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
 
     for tsv_file in tsv_files:
         filename = tsv_file.name
+        # Outside the try below: an unreadable name stops the rebuild rather
+        # than dropping a judgment from the report.
+        judgment = read_judgment_filename(filename)
         # Read TSV file
         try:
             tsv_df = pd.read_csv(tsv_file, sep="\t")
-
-            judgment = parse_judgment_filename(filename)
-            if judgment is None:
-                print(f"Warning: skipping {filename}: not a judgment filename")
-                continue
 
             row = {
                 "filename": judgment.transcript,

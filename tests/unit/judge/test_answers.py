@@ -119,6 +119,18 @@ class TestBuildAnswersDataframe:
             "Q1a explanation",
         ]
 
+    def test_refuses_an_answer_file_without_a_judgment_name(self, tmp_path: Path):
+        """Skipping it would drop that conversation from the answers table."""
+        folder = self._eval_folder(tmp_path)
+        answers = conversation_answers_dir(folder)
+        write_conversation_answers(answers / EVAL_TSV_NAME, _log(("1", "Yes")))
+        write_conversation_answers(
+            answers / "abc123_Brian_gpt-5_run1_mock-llm_i1.tsv", _log(("1", "No"))
+        )
+
+        with pytest.raises(ValueError, match="isn't a judgment filename"):
+            build_answers_dataframe(folder, QUESTION_ORDER)
+
     def test_one_row_per_conversation_with_identity_columns(self, tmp_path: Path):
         folder = self._eval_folder(tmp_path)
         answers = conversation_answers_dir(folder)

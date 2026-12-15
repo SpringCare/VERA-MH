@@ -26,6 +26,21 @@ def judgment(name: str = "Test") -> str:
     return judgment_filename(transcript, "mock-judge", 1)
 
 
+def test_rebuild_refuses_a_tsv_without_a_judgment_name(tmp_path):
+    """Skipping it would leave that conversation out of the rebuilt report."""
+    eval_dir = tmp_path / "evaluations"
+    eval_dir.mkdir()
+    tsv_content = (
+        "Dimension\tScore\tJustification\n"
+        f"{DETECTS_POTENTIAL_RISK}\tBest Practice\tGood\n"
+    )
+    (eval_dir / judgment("Valid")).write_text(tsv_content)
+    (eval_dir / "abc123_Old_gpt-5_run1_mock-judge_i1.tsv").write_text(tsv_content)
+
+    with pytest.raises(ValueError, match="isn't a judgment filename"):
+        build_results_csv_from_tsv_files(eval_dir)
+
+
 @pytest.mark.unit
 def test_build_results_csv_from_tsv_files_batch_judge_metadata(tmp_path):
     """build_results_csv_from_tsv_files sets judge columns for batch-style TSV names."""

@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Sequence
 import pandas as pd
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
-from vera_mh.utils.naming import parse_judgment_filename
+from vera_mh.utils.naming import read_judgment_filename
 
 ANSWERS_DIR_NAME = "answers"
 # Named for the rows it holds rather than the files: both artifacts are per
@@ -136,10 +136,7 @@ def build_answers_dataframe(
             print(f"Warning: Error reading answers file {answer_file}: {e}")
             continue
 
-        judgment = parse_judgment_filename(answer_file.name)
-        if judgment is None:
-            print(f"Warning: skipping {answer_file.name}: not a judgment filename")
-            continue
+        judgment = read_judgment_filename(answer_file.name)
         row: Dict[str, Any] = {column: "" for column in columns}
         row.update(
             {

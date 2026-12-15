@@ -188,6 +188,28 @@ class TestRunJudgingEvaluations:
         )
         assert shlex.split(retry.split("`")[1]) == ["--into", str(eval_dir)]
 
+    async def test_continuing_a_run_with_old_judgment_names_stops_first(
+        self, tmp_path, fixtures_dir
+    ):
+        """`done` wouldn't recognize those judgments and would redo them."""
+        eval_dir = tmp_path / "eval_resume"
+        eval_dir.mkdir()
+        (eval_dir / "a1b2c3_Alice_g4o_run1_mock-judge_i1.tsv").write_text("")
+        config = _judging_config(
+            fixtures_dir,
+            _conversation_folder(tmp_path, ["test_conv.txt"]),
+            tmp_path / "unused",
+            judge_models={"mock-judge": 1},
+        )
+
+        with (
+            patch.object(Evaluation, "run", AsyncMock()) as judge,
+            pytest.raises(ValueError, match="start a new evaluation"),
+        ):
+            await run_judging(config, into=str(eval_dir))
+
+        judge.assert_not_called()
+
     async def test_a_continued_run_rebuilds_results_from_every_tsv(
         self, tmp_path, fixtures_dir
     ):

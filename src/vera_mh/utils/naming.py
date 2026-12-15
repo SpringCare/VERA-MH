@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, NamedTuple, Optional
-from urllib.parse import quote, unquote
+from typing import Any, Dict, Optional
+from urllib.parse import unquote
 
 
 def model_token_for_run_folder(model_name: str) -> str:
@@ -108,13 +108,18 @@ def transcript_run_id(run_folder_name: str) -> str:
     return f"{timestamp[1]}-{timestamp[2]}_{digest}"
 
 
+# Characters some filesystem rejects in a filename, plus `%`, which starts
+# an encoded character. Everything else, including non-ASCII text, is kept.
+_UNSAFE_IN_FILENAMES = re.compile(r'[\x00-\x1f\x7f%/\\:*?"<>|]')
+
+
 def _encode_field(value: str) -> str:
     """Make a value safe inside a filename field.
 
-    Percent-encodes path separators, `%`, and other unsafe characters, and any
-    underscore that could be read as part of the field separator.
+    Percent-encodes characters that are unsafe in filenames, and any underscore
+    that could be read as part of the field separator.
     """
-    encoded = quote(value, safe=" -.,'()+@")
+    encoded = _UNSAFE_IN_FILENAMES.sub(lambda m: f"%{ord(m[0]):02X}", value)
     return re.sub(r"^_+|_+$|_{2,}", lambda m: "%5F" * len(m[0]), encoded)
 
 
@@ -138,6 +143,25 @@ def build_transcript_stem(info: TranscriptName) -> str:
 
 def transcript_filename(info: TranscriptName) -> str:
     return build_transcript_stem(info) + ".txt"
+
+
+# Most filesystems allow 255 bytes per filename. Session fields and the
+# judgment suffix (`__judge-<model>__i<n>.tsv`) are added to a transcript's
+# name later, so new names leave room for them.
+MAX_FILENAME_BYTES = 255
+RESERVED_FOR_SUFFIXES = 100
+
+
+def check_transcript_name_fits(info: TranscriptName) -> None:
+    """Refuse a transcript name too long to leave room for later suffixes."""
+    size = len(transcript_filename(info).encode())
+    if size + RESERVED_FOR_SUFFIXES > MAX_FILENAME_BYTES:
+        raise ValueError(
+            f"Transcript filename for persona {info.name!r} is {size} bytes; "
+            f"names must stay under {MAX_FILENAME_BYTES - RESERVED_FOR_SUFFIXES} "
+            "bytes to leave room for session and judgment suffixes. "
+            "Shorten the persona or model name."
+        )
 
 
 def parse_transcript_filename(filename: str) -> Optional[TranscriptName]:
@@ -180,7 +204,8 @@ def persona_name_from_filename(filename: str) -> Optional[str]:
     return unquote(filename.split(FIELD_SEPARATOR, 1)[0])
 
 
-class Judgment(NamedTuple):
+@dataclass(frozen=True)
+class Judgment:
     """What a judgment filename records: the transcript and who judged it."""
 
     transcript: str
@@ -208,3 +233,20 @@ def parse_judgment_filename(filename: str) -> Optional[Judgment]:
         judge_model=unquote(judge),
         judge_instance=int(instance),
     )
+
+
+def read_judgment_filename(filename: str) -> Judgment:
+    """Read a judgment filename, refusing any other name.
+
+    Skipping one would drop that judgment from a rebuilt report, or judge its
+    conversation again on `--into`, so the caller stops instead.
+    """
+    judgment = parse_judgment_filename(filename)
+    if judgment is None:
+        raise ValueError(
+            f"{filename} isn't a judgment filename "
+            "(<transcript name>__judge-<judge model>__i<instance>.tsv). "
+            "Judgments from before name-first filenames aren't supported: "
+            "start a new evaluation."
+        )
+    return judgment
