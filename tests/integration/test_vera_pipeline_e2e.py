@@ -1,7 +1,8 @@
 """End-to-end runs of ``vera pipeline``: one mocked, one live.
 
 `tests/unit/test_vera_pipeline.py` covers resolution and stage wiring with the
-stages mocked. The tests here run generation, judging, and scoring on one persona and 4 turns:
+stages mocked. These tests run generation, judging, and scoring on one
+persona and four turns:
 
 - The mocked test swaps every LLM for `MockLLM` at the factory, so it needs no
   network or keys and runs with the rest of the integration suite.
