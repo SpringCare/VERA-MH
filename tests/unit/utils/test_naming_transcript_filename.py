@@ -1,8 +1,11 @@
 """Unit tests for name-first transcript filenames."""
 
+import dataclasses
+
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
 from vera_mh.utils.naming import (
     TranscriptName,
+    check_transcript_name_fits,
     parse_transcript_filename,
     transcript_filename,
     transcript_run_id,
@@ -40,6 +43,13 @@ def test_unusual_values_survive_a_round_trip():
 
     assert "/" not in filename
     assert parse_transcript_filename(filename) == info
+
+
+def test_non_ascii_names_stay_readable():
+    info = dataclasses.replace(BRIAN, name="山田花子")
+
+    assert transcript_filename(info).startswith("山田花子__r001__")
+    check_transcript_name_fits(info)
 
 
 def test_other_filenames_are_not_transcripts():

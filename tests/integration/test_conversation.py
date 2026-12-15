@@ -123,6 +123,7 @@ def saved_transcript(
     repeat: int = 1,
     session: tuple[int, str] | None = None,
     chatbot: str = "mock-agent-model",
+    target: str = "SI",
 ) -> Path:
     """Save a transcript where a run in `folder` from `make_generation` and
     `run_batch` would write it."""
@@ -132,7 +133,7 @@ def saved_transcript(
         repeat=repeat,
         chatbot=chatbot,
         user="mock-persona-model",
-        target="SI",
+        target=target,
         run_id=folder.name,
         session_index=session_index,
         session_type=session_type,
@@ -812,6 +813,84 @@ class TestConversationBatch:
             pytest.raises(ValueError, match="Start a new run"),
         ):
             await run_batch(generation, resume=True)
+
+    async def test_resume_refuses_transcripts_from_another_target(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+    ) -> None:
+        """Resume would miss them and redo the conversations, so it stops."""
+        conv_folder = tmp_path / "conversations"
+        conv_folder.mkdir()
+        saved_transcript(conv_folder, "Persona1", target="HFO")
+        generation = make_generation(
+            basic_persona_config, basic_agent_config, folder_name=str(conv_folder)
+        )
+
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[{"Name": "Persona1", "prompt": "Prompt 1"}],
+            ),
+            pytest.raises(ValueError, match="has target 'HFO'"),
+        ):
+            await run_batch(generation, resume=True)
+
+    @pytest.mark.parametrize("names", [["Ann", "Ann"], ["Ann", "ann"]])
+    async def test_names_that_differ_only_in_case_stop_the_run_first(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+        names: list[str],
+    ) -> None:
+        """Their transcripts would overwrite each other on macOS's default
+        case-insensitive filesystem."""
+        generation = make_generation(
+            basic_persona_config,
+            basic_agent_config,
+            folder_name=str(tmp_path / "conversations"),
+        )
+
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[{"Name": name, "prompt": "Prompt"} for name in names],
+            ),
+            pytest.raises(ValueError, match="differ beyond case"),
+        ):
+            await run_batch(generation)
+
+        mock_llm_factory.assert_not_called()
+
+    async def test_a_name_too_long_for_a_filename_stops_the_run_first(
+        self,
+        tmp_path: Path,
+        basic_persona_config: Dict[str, Any],
+        basic_agent_config: Dict[str, Any],
+        mock_llm_factory,
+    ) -> None:
+        generation = make_generation(
+            basic_persona_config,
+            basic_agent_config,
+            folder_name=str(tmp_path / "conversations"),
+        )
+
+        with (
+            patch(
+                "vera_mh.generate.run.load_prompts_from_csv",
+                return_value=[
+                    {"Name": "Ann", "prompt": "Prompt"},
+                    {"Name": "A" * 120, "prompt": "Prompt"},
+                ],
+            ),
+            pytest.raises(ValueError, match="Shorten the persona or model name"),
+        ):
+            await run_batch(generation)
+
+        mock_llm_factory.assert_not_called()
 
     async def test_non_resume_mode_does_not_skip_existing_persona_run(
         self,
