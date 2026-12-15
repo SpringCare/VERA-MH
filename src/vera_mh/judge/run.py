@@ -26,6 +26,7 @@ from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
 from vera_mh.utils.naming import (
     dated_output_id,
     evaluation_parent,
+    generation_model_folders,
     read_judgment_filename,
     validate_run_folder_name,
 )
@@ -101,7 +102,16 @@ async def run_judging(
         conversations_folder
     )
     print(f"📂 Loading conversations from {transcripts_dir}...")
-    conversations = await load_conversations(transcripts_dir, limit=sample)
+    folders = [Path(transcripts_dir)]
+    if generation_root is not None and transcripts_dir == generation_root:
+        root = Path(generation_root)
+        generation = read_layout_record(root)["generation"]
+        folders = generation_model_folders(root, generation)
+    conversations = [
+        conversation
+        for folder in folders
+        for conversation in await load_conversations(str(folder), limit=sample)
+    ]
     print(f"✅ Loaded {len(conversations)} conversations")
 
     if into is None:

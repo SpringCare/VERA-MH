@@ -293,8 +293,7 @@ def _fake_stages(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Stub generation, judging/scoring and pooling; return the pooling calls."""
 
     async def fake_generate(run_configs):
-        generation = run_configs[0].generation
-        return [f"run_{index}" for index, _ in enumerate(generation.user)]
+        return ["run_0"]
 
     async def fake_judge_and_score(run, run_folder):
         return f"{run_folder}/evaluations/j_x"
@@ -355,7 +354,7 @@ def test_pipeline_pools_the_evaluations_of_several_user_models(
     assert run.generation.generation is not None
     assert pool_calls == [
         {
-            "evaluations": ["run_0/evaluations/j_x", "run_1/evaluations/j_x"],
+            "evaluations": ["run_0/evaluations/j_x"],
             "output_parent": run.generation.generation.output,
             "personas_tsv": None,
             "skip_risk_analysis": False,
@@ -363,7 +362,6 @@ def test_pipeline_pools_the_evaluations_of_several_user_models(
     ]
     reported = capsys.readouterr().out
     assert "run_0/evaluations/j_x" in reported
-    assert "run_1/evaluations/j_x" in reported
     assert "Headline (pooled) score: pooled/j_pooled" in reported
 
 

@@ -9,6 +9,8 @@ what a client is handed fails on that input; one that alters a transcript,
 judge TSV, results.csv, or score fails the comparison.
 """
 
+import csv
+import json
 import shutil
 from pathlib import Path
 
@@ -84,3 +86,30 @@ def test_an_edited_saved_transcript_fails(tmp_path: Path) -> None:
 
     name = transcript.relative_to(saved).as_posix()
     assert problems == [f"saved file changed since the inputs were frozen: {name}"]
+
+
+@pytest.mark.timeout(120)
+def test_shared_user_model_run_matches_the_recorded_pool(tmp_path: Path) -> None:
+    saved_path = full_run.COMMITTED_SAVED_RUN
+    settings, frozen = full_run.read_inputs(saved_path / full_run.INPUTS)
+    checker = full_run.InputsChecker(frozen)
+    unroller = full_run.Unroller(full_run.SavedRun(saved_path), checker)
+    output = full_run.run(tmp_path, unroller.create_llm, settings["sample"])
+
+    assert not unroller.failures
+    assert not unroller.unused()
+    assert not checker.problems
+    assert not checker.unused()
+    (generation,) = output.glob("*/*/generate/*")
+    (evaluation,) = output.glob("*/*/evaluate/*/*")
+    assert evaluation.parent.name == generation.name
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert {row["user_model"] for row in rows} == set(full_run.USERS)
+
+    (headline,) = output.glob("*/*/score/*/*/scores.json")
+    (reference,) = full_run.COMMITTED_EXPECTED.glob("j_*/scores/scores.json")
+    actual = json.loads(headline.read_text(encoding="utf-8"))
+    expected = json.loads(reference.read_text(encoding="utf-8"))
+    for section in ("summary", "aggregates", "dimensions"):
+        assert actual[section] == expected[section]

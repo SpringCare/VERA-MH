@@ -409,8 +409,9 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
         source = read_layout_record(Path(record["source_generation"]))["generation"]
         return {
             "judge": judge_model_label(record["judging"]["models"]).replace("_", " "),
-            "persona": model_token_for_run_folder(source["user"][0]["name"]).replace(
-                "_", " "
+            "persona": " + ".join(
+                model_token_for_run_folder(user["name"]).replace("_", " ")
+                for user in source["user"]
             ),
             "agent": model_token_for_run_folder(source["chatbot"]["name"]).replace(
                 "_", " "

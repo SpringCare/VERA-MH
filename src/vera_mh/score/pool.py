@@ -112,12 +112,14 @@ def _generation_metadata(gen: Path) -> dict[str, Any]:
     if gen.parent.name != "generate":
         return parse_generation_run_folder_name(gen.name)
     settings = read_layout_record(gen)["generation"]
-    (user,) = settings["user"]
+    users = settings["user"]
     return {
-        "persona": model_token_for_run_folder(user["name"]),
+        "persona": "+".join(
+            sorted(model_token_for_run_folder(user["name"]) for user in users)
+        ),
         "agent": model_token_for_run_folder(settings["chatbot"]["name"]),
         "turns": settings["turns"],
-        "runs": user["repeats"],
+        "runs": users[0]["repeats"],
     }
 
 

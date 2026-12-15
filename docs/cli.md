@@ -286,7 +286,10 @@ output/<target>/<chatbot>/
   score/<run-id>/<evaluation-id>/    # score JSON and charts
 ```
 
-Pass the generation run folder or its user-model subfolder to `vera judge --conversations`.
+A generation run contains one transcript folder per configured user model. Pass the
+generation root to `vera judge --conversations` to judge every model together, or pass
+one user-model folder to judge only that model. Generated results identify the user
+model on each row.
 Each new evaluation gets a separate evaluation ID. `vera generate --into` takes the generation
 run folder and requires layout version 1. For external transcript folders, pass `vera judge --chatbot <model>`. The target comes from
 the rubric folder and the run folder defaults to the input directory's basename. Set

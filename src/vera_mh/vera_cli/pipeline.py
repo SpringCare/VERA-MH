@@ -334,12 +334,8 @@ async def _execute(runs: list[PipelineRun]) -> None:
     apply within a stage, so overlapping stages would silently multiply a
     caller's cap against the same provider.
 
-    A run with more than one `-u` model produces one generation run, one
-    evaluation and one score *per user model*, and the per-model scores are not
-    the headline number — the pooled score across them is. So it ends by
-    pooling them, per `PipelineRun` and so never across targets, whose rubrics
-    differ. The evaluation folders are printed before pooling, so they are known
-    even if pooling fails; a failure propagates like any other stage's.
+    All user models share one generation and evaluation. The existing pooled
+    headline score is retained for runs with multiple user models.
     """
     for pipeline_run in runs:
         run_folders = await generate_command._execute([pipeline_run.generation])
@@ -347,12 +343,12 @@ async def _execute(runs: list[PipelineRun]) -> None:
             await _judge_and_score(pipeline_run, run_folder)
             for run_folder in run_folders
         ]
-        if len(evaluations) > 1:
+        generation = pipeline_run.generation.generation
+        assert generation is not None  # generate.resolve_configs always sets it
+        if len(generation.user) > 1:
             print(f"\n{len(evaluations)} evaluations written:")
             for evaluation in evaluations:
                 print(f"  {evaluation}")
-            generation = pipeline_run.generation.generation
-            assert generation is not None  # generate.resolve_configs always sets it
             pooling = PoolingConfig(
                 evaluations=evaluations,
                 output=generation.output,

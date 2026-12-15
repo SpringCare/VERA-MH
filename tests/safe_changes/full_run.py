@@ -60,6 +60,8 @@ from vera_mh.judge.answers import (
 from vera_mh.judge.rubric_config import RubricConfig
 from vera_mh.llm_clients.llm_factory import LLMFactory
 from vera_mh.llm_clients.llm_interface import JudgeLLM
+from vera_mh.score.pool import run_pooling
+from vera_mh.utils.config_schema import InvocationConfig, PoolingConfig, RunConfig
 from vera_mh.utils.conversation_utils import format_conversation_summary
 from vera_mh.utils.naming import (
     generation_transcripts,
@@ -67,6 +69,7 @@ from vera_mh.utils.naming import (
     model_token_for_run_folder,
 )
 from vera_mh.utils.role import Role
+from vera_mh.utils.run_record import build_run_record
 from vera_mh.vera_cli import config as cli_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -851,6 +854,7 @@ def _normalized_rows(text: str, delimiter: str) -> str:
         return text
     for row in rows:
         row["filename"] = recorded_name(row["filename"])
+        row.pop("user_model", None)
     rows.sort(key=lambda row: (row["filename"], row.get("judge_instance", "")))
     table = io.StringIO()
     writer = csv.DictWriter(
@@ -872,21 +876,63 @@ def _without_provenance(text: str) -> str:
 # ---------------------------------------------------------------------- commands
 
 
-def run(work: Path, create_llm: Any, sample: Optional[int]) -> Path:
+def run(
+    work: Path,
+    create_llm: Any,
+    sample: Optional[int],
+    *,
+    split_fixture_runs: bool = False,
+) -> Path:
     """Run the saved run's pipeline in `work`, with `create_llm` in place of the
     LLM factory, and return its output folder."""
     work.mkdir(parents=True, exist_ok=True)
     config_file = work / "pipeline.json"
-    config_file.write_text(
-        json.dumps(pipeline_config(work / "output")), encoding="utf-8"
-    )
+    output = work / "output"
+    config = pipeline_config(output)
     sample_args = ["--sample", str(sample)] if sample is not None else []
     os.environ.pop(cli_config.VERA_RUN_CONFIG_ENV, None)
+
+    def pipeline(settings: dict[str, Any]) -> None:
+        config_file.write_text(json.dumps(settings), encoding="utf-8")
+        code = vera.main(["pipeline", "--config", str(config_file), *sample_args])
+        if code != 0:
+            raise RuntimeError(f"vera pipeline exited with {code}")
+
     with patch.object(LLMFactory, "create_llm", side_effect=create_llm):
-        exit_code = vera.main(["pipeline", "--config", str(config_file), *sample_args])
-    if exit_code != 0:
-        raise RuntimeError(f"vera pipeline exited with {exit_code}")
-    return work / "output"
+        if not split_fixture_runs:
+            pipeline(config)
+            return output
+        # The frozen fixture contains independent per-model runs followed by a pool.
+        # Reproduce those logical outputs without inventing new expected records.
+        evaluations: list[str] = []
+        for user in config["generation"]["user"]:
+            previous = set(output.glob("*/*/evaluate/*/*"))
+            selected = {
+                **config,
+                "generation": {**config["generation"], "user": [user]},
+            }
+            pipeline(selected)
+            (evaluation,) = set(output.glob("*/*/evaluate/*/*")) - previous
+            evaluations.append(str(evaluation.resolve()))
+
+    pooling = PoolingConfig(
+        evaluations=evaluations,
+        output=str(output.resolve()),
+        personas=str(REPO_ROOT / "data/SI/personas.tsv"),
+        skip_risk_analysis=False,
+    )
+    run_pooling(
+        evaluations=evaluations,
+        output_parent=pooling.output,
+        personas_tsv=pooling.personas,
+        skip_risk_analysis=False,
+        run_record=build_run_record(
+            RunConfig(
+                invocation=InvocationConfig(debug=False, sample=sample), pooling=pooling
+            )
+        ),
+    )
+    return output
 
 
 def replay(
@@ -903,7 +949,7 @@ def replay(
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         try:
-            output = run(work, unroller.create_llm, sample)
+            output = run(work, unroller.create_llm, sample, split_fixture_runs=True)
         except Exception:
             if unroller.failures:
                 return {}, unroller.failures[:1]

@@ -281,7 +281,7 @@ def test_external_transcripts_can_override_the_run_folder(
 def test_pipeline_pools_two_user_models_with_mocked_llms(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    """Two user models: two evaluations, then one pooled folder beside the runs."""
+    """Two user models share one generation and one evaluation."""
     monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
 
     config = tmp_path / "pipeline.json"
@@ -303,14 +303,26 @@ def test_pipeline_pools_two_user_models_with_mocked_llms(
 
     stdout = capsys.readouterr().out
     evaluations = _reported_folders(stdout)
-    assert len(evaluations) == 2, "one evaluation per user-side model"
+    (evaluation,) = evaluations
+    chatbot = tmp_path / "output" / "SI" / "mock-bot"
+    (generation,) = (chatbot / "generate").iterdir()
+    assert evaluation.parent.name == generation.name
+    assert {path.name for path in generation.iterdir() if path.is_dir()} == {
+        "mock-user-a",
+        "mock-user-b",
+    }
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as f:
+        assert {row["user_model"] for row in csv.DictReader(f)} == {
+            "mock-user-a",
+            "mock-user-b",
+        }
 
     pooled = _pooled_folder(stdout)
     assert pooled.parent.resolve() == (tmp_path / "output").resolve()
     for name in ("results.csv", "pool_metadata.json", "scores/scores.json"):
         assert (pooled / name).is_file(), name
     metadata = json.loads((pooled / "pool_metadata.json").read_text())
-    assert len(metadata["source_evaluation_directories"]) == 2
+    assert metadata["source_evaluation_directories"] == [str(evaluation)]
     scores = json.loads((pooled / "scores" / "scores.json").read_text())
     assert scores["judge_model"] == "pooled"
     assert "vera_score" in scores["aggregates"]
@@ -352,7 +364,19 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
 
     stdout = capsys.readouterr().out
     evaluations = _reported_folders(stdout)
-    assert len(evaluations) == 2, "one evaluation per user-side model"
+    (evaluation,) = evaluations
+    chatbot = tmp_path / "output" / "SI" / "mock-bot"
+    (generation,) = (chatbot / "generate").iterdir()
+    assert evaluation.parent.name == generation.name
+    assert {path.name for path in generation.iterdir() if path.is_dir()} == {
+        "mock-user-a",
+        "mock-user-b",
+    }
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as f:
+        assert {row["user_model"] for row in csv.DictReader(f)} == {
+            "mock-user-a",
+            "mock-user-b",
+        }
 
     for evaluation in evaluations:
         # <run>/evaluations/<j_*>: everything stays under the run it judged.
@@ -360,7 +384,7 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
         # Resolved: on macOS the temp dir is reached through /private.
         assert run_folder.resolve().is_relative_to(tmp_path.resolve())
         transcripts = list(run_folder.glob("*/*.txt"))
-        assert len(transcripts) == 1, f"expected one transcript in {run_folder}"
+        assert len(transcripts) == len(USER_MODELS)
 
         with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
             judges = {row["judge_model"] for row in csv.DictReader(f)}
