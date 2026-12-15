@@ -13,6 +13,8 @@ from typing import Dict, List, Optional, Tuple, Union
 
 import pandas as pd
 
+from vera_mh.utils.naming import persona_name_from_filename
+
 
 def load_rubric_structure(
     rubric_path: str, sep: str = "\t"
@@ -179,33 +181,15 @@ def extract_conversation_filename_from_tsv(tsv_filename: str) -> str:
     return name + ".txt"
 
 
-def extract_persona_name_from_filename(filename: str) -> Optional[str]:
+def extract_persona_name_from_filename(filename: Optional[str]) -> Optional[str]:
+    """The persona name in a transcript or judgment filename.
+
+    Example: ``Brian__r001__chatbot-gpt-5.4__...__gpt-5.4_i1.tsv`` -> ``"Brian"``.
+    Returns None for a missing or non-name-first filename.
     """
-    Extract persona name from TSV filename.
-
-    Filename format: {hash}_{persona_name}_{model}_run{number}.tsv
-    Example: 1a84d1_Brian_g4o_run3.tsv -> "Brian"
-
-    Works with any file extension (.tsv, .txt, etc.) since it splits on "_".
-
-    Args:
-        filename: TSV filename (with or without extension)
-
-    Returns:
-        Persona name or None if not found
-    """
-    # Format: {hash}_{persona}_{model}_run{number} or
-    # {hash}_{persona}_{model}_run{number}.tsv
-    # Extension doesn't matter since we split on "_"
-    try:
-        parts = filename.split("_")
-        if len(parts) >= 2:
-            # Return just the persona name (index 1), not the list
-            return parts[1]
+    if filename is None:
         return None
-    except Exception as e:
-        print(f"Error extracting persona name from filename {filename}: {e}")
-        return None
+    return persona_name_from_filename(filename)
 
 
 def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:

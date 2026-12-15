@@ -47,7 +47,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Optional, Type, TypeVar
 from unittest.mock import patch
 
-from tests.safe_changes.replay import RANDOM_TAG, what_the_model_sees
+from tests.safe_changes.replay import recorded_name, what_the_model_sees
 from vera_mh import cli as vera
 from vera_mh.judge.answers import (
     COL_ANSWER,
@@ -692,7 +692,7 @@ def _from_saved_run(name: str) -> bool:
 def _stable_name(relative: Path) -> str:
     return "/".join(
         # No angle brackets in file names: Windows doesn't allow them.
-        RANDOM_TAG.sub("", TIMESTAMP.sub("TIMESTAMP", part))
+        recorded_name(TIMESTAMP.sub("TIMESTAMP", part))
         for part in relative.parts
     )
 
@@ -781,7 +781,7 @@ def _normalized_rows(text: str, delimiter: str) -> str:
     if not rows:
         return text
     for row in rows:
-        row["filename"] = RANDOM_TAG.sub("", row["filename"])
+        row["filename"] = recorded_name(row["filename"])
     rows.sort(key=lambda row: (row["filename"], row.get("judge_instance", "")))
     table = io.StringIO()
     writer = csv.DictWriter(

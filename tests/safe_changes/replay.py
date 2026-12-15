@@ -26,6 +26,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, Optional, Type, TypeVar
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from vera_mh import cli as vera
 from vera_mh.llm_clients.llm_factory import LLMFactory
@@ -275,14 +276,30 @@ def run_generate(work: Path, create_llm: Callable[..., Any]) -> Path:
     return run_vera("generate", work, create_llm)
 
 
-# Each conversation file starts with a random 6-character tag.
+# Recorded conversation files start with a random 6-character tag.
 RANDOM_TAG = re.compile(r"^[0-9a-f]{6}_")
+# The run ID in a name-first filename: a timestamp and a 12-character hash.
+RUN_ID = re.compile(r"\d{8}-\d{6}_[0-9a-f]{12}")
+
+
+def recorded_name(filename: str) -> str:
+    """A file's name as the recordings key it: `{persona}_{user}_run{N}`
+    followed by whatever came after the transcript name, such as a judge
+    suffix. Recorded names lose their random tag; a name-first name is
+    rewritten into that form, since the recordings predate it."""
+    fields = filename.split("__", 5)
+    if len(fields) < 6 or not fields[2].startswith("chatbot-"):
+        return RANDOM_TAG.sub("", filename)
+    name, repeat, _chatbot, user, _target, rest = fields
+    user = unquote(user.removeprefix("user-"))
+    rest = RUN_ID.sub("", rest, count=1)
+    return f"{unquote(name)}_{user}_run{int(repeat[1:])}{rest}"
 
 
 def outputs(run_folder: Path) -> dict[str, str]:
     """The run's outputs, keyed by a stable name, with run-specific values removed.
 
-    Random tags, timestamps, and folder names differ on every run; everything
+    Random tags, run IDs, timestamps, and folder names differ on every run; everything
     else must match exactly.
     """
     found = transcripts(run_folder)
@@ -291,7 +308,7 @@ def outputs(run_folder: Path) -> dict[str, str]:
     with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     for row in rows:
-        row["filename"] = RANDOM_TAG.sub("", row["filename"])
+        row["filename"] = recorded_name(row["filename"])
         row.pop("run_id")
     rows.sort(key=lambda row: (row["filename"], row["judge_instance"]))
     table = io.StringIO()
@@ -308,7 +325,7 @@ def outputs(run_folder: Path) -> dict[str, str]:
 def transcripts(run_folder: Path) -> dict[str, str]:
     """The run's conversations, keyed like the recording's expected/ folder."""
     return {
-        f"transcripts/{RANDOM_TAG.sub('', path.name)}": path.read_text(encoding="utf-8")
+        f"transcripts/{recorded_name(path.name)}": path.read_text(encoding="utf-8")
         for path in sorted((run_folder / "conversations").glob("*.txt"))
     }
 

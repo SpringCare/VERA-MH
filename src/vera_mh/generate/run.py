@@ -20,9 +20,13 @@ from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
 from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.naming import (
+    TranscriptName,
     build_generation_run_folder_name,
+    check_transcript_name_fits,
     model_token_for_run_folder,
     parse_generation_run_folder_name,
+    parse_transcript_filename,
+    transcript_run_id,
 )
 from vera_mh.utils.run_record import require_run_record, with_start_time
 from vera_mh.utils.run_root import create_run_root, run_started_at
@@ -171,10 +175,36 @@ async def run_generation_for_user_model(
         user_language=run_config.user_language,
         max_personas=run_config.max_personas,
     )
-    persona_names = [persona["Name"] for persona in personas]
     transcripts_dir, _, _ = resolve_conversation_input(run_config.run_folder)
-
     user_model = run_config.user_model
+    chatbot = run_config.chatbot.name
+    # Persona files live in their target's folder, such as data/SI/personas.tsv.
+    target = Path(run_config.persona_file).resolve().parent.name
+    run_id = transcript_run_id(
+        os.path.basename(os.path.normpath(run_config.run_folder))
+    )
+
+    # Check every name before any model call, so a bad one doesn't stop the
+    # run partway through.
+    names = [persona["Name"] for persona in personas]
+    _check_persona_names_differ_beyond_case(names)
+    for name in names:
+        check_transcript_name_fits(
+            TranscriptName(
+                name, user_model.repeats, chatbot, user_model.name, target, run_id
+            )
+        )
+    if run_config.resume:
+        _check_saved_transcripts_belong_to_run(
+            transcripts_dir,
+            {
+                "chatbot": chatbot,
+                "user": user_model.name,
+                "target": target,
+                "run_id": run_id,
+            },
+        )
+
     user_model_config = {**user_model.extra_params, "model": user_model.name}
     chatbot_model_config = {
         **run_config.chatbot.extra_params,
@@ -194,7 +224,6 @@ async def run_generation_for_user_model(
             loop.submit(
                 Conversation(
                     persona_name=persona["Name"],
-                    persona_names=persona_names,
                     persona_prompt=persona["prompt"],
                     run_number=run_number,
                     user_model_config=user_model_config,
@@ -203,12 +232,48 @@ async def run_generation_for_user_model(
                     max_total_words=run_config.max_total_words,
                     first_speaker=run_config.first_speaker,
                     session_types=run_config.sessions,
+                    target=target,
+                    run_id=run_id,
                     transcripts_dir=transcripts_dir,
                     resume=run_config.resume,
                 )
             )
 
     return await loop.run()
+
+
+def _check_persona_names_differ_beyond_case(names: list[str]) -> None:
+    """Refuse personas whose transcripts would share a filename on a
+    case-insensitive filesystem, such as the macOS default."""
+    seen: set[str] = set()
+    for name in names:
+        if name.casefold() in seen:
+            raise ValueError(f"persona names must differ beyond case: {name!r}")
+        seen.add(name.casefold())
+
+
+def _check_saved_transcripts_belong_to_run(
+    transcripts_dir: str, expected: Dict[str, str]
+) -> None:
+    """Refuse to continue a run whose saved transcripts this run wouldn't
+    have written: old-style names, or another target, run, or model.
+    Resume would miss them and run those conversations again."""
+    folder = Path(transcripts_dir)
+    if not folder.is_dir():
+        return
+    for path in folder.glob("*.txt"):
+        saved = parse_transcript_filename(path.name)
+        if saved is None:
+            raise ValueError(
+                f"Can't continue this run: {path.name} uses the filename format "
+                "from before name-first transcripts. Start a new run instead."
+            )
+        for field, value in expected.items():
+            if getattr(saved, field) != value:
+                raise ValueError(
+                    f"Can't continue this run: {path.name} has {field} "
+                    f"{getattr(saved, field)!r}, but this run's is {value!r}."
+                )
 
 
 def _check_run_folder_matches(
