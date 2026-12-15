@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from vera_mh.utils.naming import persona_name_from_filename, read_judgment_filename
+from vera_mh.utils.run_record import evaluation_run_id
 
 
 def load_rubric_structure(
@@ -100,12 +101,7 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
     evaluations_dir = Path(evaluations_dir)
     results = []
 
-    # Get run_id from directory name (format: j_...__run_id)
-    run_id = (
-        evaluations_dir.name.split("__")[-1]
-        if "__" in evaluations_dir.name
-        else evaluations_dir.name
-    )
+    run_id = evaluation_run_id(evaluations_dir)
 
     # Find all TSV files in the directory
     tsv_files = list(evaluations_dir.glob("*.tsv"))

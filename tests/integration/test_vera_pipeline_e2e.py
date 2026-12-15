@@ -149,9 +149,10 @@ def test_pipeline_runs_end_to_end_with_mocked_llms(
     assert exit_code == 0
 
     # A single evaluation is the headline score: nothing is pooled.
-    (run_folder,) = (tmp_path / "output").iterdir()
-    (evaluation,) = (run_folder / "evaluations").iterdir()
-    (transcript,) = (run_folder / "conversations").glob("*.txt")
+    chatbot_dir = tmp_path / "output" / "SI" / "mock-bot"
+    (run_folder,) = (chatbot_dir / "generate").iterdir()
+    (evaluation,) = (chatbot_dir / "evaluate" / run_folder.name).iterdir()
+    (transcript,) = (run_folder / "mock-user").glob("*.txt")
     text = transcript.read_text(encoding="utf-8")
     # The persona speaks first and the chatbot gets the last turn: 2 + 2.
     assert text.count("persona message") == TURNS // 2
@@ -246,10 +247,10 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
 
     for evaluation in evaluations:
         # <run>/evaluations/<j_*>: everything stays under the run it judged.
-        run_folder = evaluation.parent.parent
+        run_folder = evaluation.parents[2] / "generate" / evaluation.parent.name
         # Resolved: on macOS the temp dir is reached through /private.
         assert run_folder.resolve().is_relative_to(tmp_path.resolve())
-        transcripts = list((run_folder / "conversations").glob("*.txt"))
+        transcripts = list(run_folder.glob("*/*.txt"))
         assert len(transcripts) == 1, f"expected one transcript in {run_folder}"
 
         with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:

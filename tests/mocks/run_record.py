@@ -13,3 +13,19 @@ from typing import Any
 
 def minimal_run_record() -> dict[str, Any]:
     return {"format_version": 1, "provenance": {"started_at": None}}
+
+
+def generation_run_fixture(output, *, chatbot="bot", user="user", run_id="sample"):
+    """Create a versioned source run for tests that only exercise a consumer."""
+    import json
+
+    run = output / "SI" / chatbot / "generate" / run_id
+    (run / user).mkdir(parents=True, exist_ok=True)
+    record = {
+        "run_id": run_id,
+        "output_target": "SI",
+        "output_layout_version": 1,
+        "generation": {"chatbot": {"name": chatbot}, "user": [{"name": user}]},
+    }
+    (run / "config.json").write_text(json.dumps(record), encoding="utf-8")
+    return run

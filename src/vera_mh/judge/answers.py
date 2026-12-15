@@ -30,6 +30,7 @@ import pandas as pd
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
 from vera_mh.utils.naming import read_judgment_filename
+from vera_mh.utils.run_record import evaluation_run_id
 
 ANSWERS_DIR_NAME = "answers"
 # Named for the rows it holds rather than the files: both artifacts are per
@@ -123,7 +124,7 @@ def build_answers_dataframe(
     if not conversations_dir.is_dir():
         return pd.DataFrame(columns=columns)
 
-    run_id = folder.name.split("__")[-1] if "__" in folder.name else folder.name
+    run_id = evaluation_run_id(folder)
     known_questions = set(question_order)
 
     rows: List[Dict[str, Any]] = []

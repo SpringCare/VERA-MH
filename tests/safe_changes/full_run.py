@@ -47,7 +47,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Optional, Type, TypeVar
 from unittest.mock import patch
 
-from tests.safe_changes.replay import recorded_name, what_the_model_sees
+from tests.safe_changes.replay import RUN_ID, recorded_name, what_the_model_sees
 from vera_mh import cli as vera
 from vera_mh.judge.answers import (
     COL_ANSWER,
@@ -61,6 +61,11 @@ from vera_mh.judge.rubric_config import RubricConfig
 from vera_mh.llm_clients.llm_factory import LLMFactory
 from vera_mh.llm_clients.llm_interface import JudgeLLM
 from vera_mh.utils.conversation_utils import format_conversation_summary
+from vera_mh.utils.naming import (
+    generation_transcripts,
+    judge_model_label,
+    model_token_for_run_folder,
+)
 from vera_mh.utils.role import Role
 from vera_mh.vera_cli import config as cli_config
 
@@ -639,6 +644,32 @@ class SavedRunLLM(JudgeLLM):
 # ------------------------------------------------------------------------- outputs
 
 
+def _recorded_layout(output: Path) -> dict[Path, Path]:
+    """Map the new artifact paths onto the paths in the frozen recording."""
+    mapping: dict[Path, Path] = {}
+    for config in output.glob("*/*/generate/*/config.json"):
+        run = config.parent
+        settings = json.loads(config.read_text())["generation"]
+        (user,) = settings["user"]
+        user_slug = model_token_for_run_folder(user["name"])
+        bot_slug = model_token_for_run_folder(settings["chatbot"]["name"])
+        recorded_run = (
+            f"p_{user_slug}__a_{bot_slug}__t{settings['turns']}"
+            f"__r{user['repeats']}__TIMESTAMP"
+        )
+        original = output / recorded_run
+        mapping[run] = original
+        mapping[generation_transcripts(run, user["name"])] = original / "conversations"
+    for config in output.glob("*/*/evaluate/*/*/config.json"):
+        record = json.loads(config.read_text())
+        source = mapping[Path(record["source_generation"])]
+        label = judge_model_label(record["judging"]["models"])
+        mapping[config.parent] = (
+            source / "evaluations" / f"j_{label}_TIMESTAMP__{source.name}"
+        )
+    return mapping
+
+
 def outputs(output: Path, work: Path) -> dict[str, str]:
     """Every compared output under `output`, keyed by a stable name.
 
@@ -647,6 +678,8 @@ def outputs(output: Path, work: Path) -> dict[str, str]:
     aren't compared, nor `events.jsonl`.
     """
     found: dict[str, str] = {}
+    output = output.resolve()
+    layout = _recorded_layout(output)
     for path in sorted(output.rglob("*")):
         if not _compared(path):
             continue
@@ -661,7 +694,13 @@ def outputs(output: Path, work: Path) -> dict[str, str]:
         # temporary work folder's, so it differs on every run.
         if path.name == "config.json.sha256":
             continue
-        found[_stable_name(path.relative_to(output))] = _normalized(path, work)
+        recorded = path
+        for parent in path.parents:
+            if parent in layout:
+                recorded = layout[parent] / path.relative_to(parent)
+                break
+        normalized = _normalized(path, work, layout)
+        found[_stable_name(recorded.relative_to(output))] = normalized
     return found
 
 
@@ -697,21 +736,45 @@ def _stable_name(relative: Path) -> str:
     )
 
 
-def _normalized(path: Path, work: Path) -> str:
+def _normalized(path: Path, work: Path, layout: dict[Path, Path] | None = None) -> str:
     text = path.read_text(encoding="utf-8")
     if path.name == "results.csv":
         text = _normalized_rows(text, delimiter=",")
     elif path.name == "answers.tsv":
         text = _normalized_rows(text, delimiter="\t")
     elif path.name == "config.json":
-        text = _without_provenance(text)
+        record = json.loads(text)
+        for key in (
+            "output_layout_version",
+            "output_target",
+            "run_id",
+            "evaluation_id",
+            "source_generation",
+        ):
+            record.pop(key, None)
+        if layout is not None and "judging" in record and path.parent in layout:
+            original = layout[path.parent]
+            record["judging"]["conversations"] = [
+                str(original.parents[1] / "conversations")
+            ]
+            record["judging"]["output"] = str(original.parent)
+        text = _without_provenance(json.dumps(record))
+    if layout:
+        for current, original in sorted(
+            layout.items(), key=lambda item: -len(str(item[0]))
+        ):
+            text = text.replace(
+                str(current), str(original).replace("TIMESTAMP", "<TS>")
+            )
     # Run records hold absolute paths: the temporary work folder's, and the
     # repository's for input files, which differs on every machine.
     # The resolved path first: on macOS the temporary folder is a symlink
     # (/var -> /private/var), and the run writes the resolved path.
     text = text.replace(str(work.resolve()), "<WORK>").replace(str(work), "<WORK>")
     text = text.replace(str(REPO_ROOT), "<REPO>")
-    return TIMESTAMP.sub("<TS>", text)
+    return TIMESTAMP.sub("<TS>", RUN_ID.sub("<TS>", text)).replace(
+        "__TIMESTAMP/", "__<TS>/"
+    )
 
 
 def read_expected(expected_root: Path) -> dict[str, str]:

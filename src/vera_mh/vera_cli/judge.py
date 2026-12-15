@@ -39,6 +39,7 @@ from vera_mh.utils.config_schema import (
     RunConfig,
 )
 from vera_mh.utils.conversation_layout import resolve_conversation_input
+from vera_mh.utils.naming import generation_output_base
 from vera_mh.utils.run_record import build_run_record
 from vera_mh.utils.utils import parse_key_value_list
 
@@ -320,7 +321,7 @@ def _output_root(conversations: str, output: str | None) -> str:
             "generation run folder. Pass --output to say where evaluations "
             "should go."
         )
-    return str((Path(generation_run) / "evaluations").resolve())
+    return str(generation_output_base(Path(generation_run)))
 
 
 async def _execute(run_configs: list[RunConfig]) -> None:

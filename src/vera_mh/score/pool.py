@@ -32,8 +32,15 @@ from vera_mh.score.aggregate import (
 )
 from vera_mh.score.utils import ensure_results_csv, load_risk_levels
 from vera_mh.score.viz import create_risk_level_visualizations, create_visualizations
-from vera_mh.utils.naming import parse_generation_run_folder_name
-from vera_mh.utils.run_record import require_run_record, with_start_time
+from vera_mh.utils.naming import (
+    model_token_for_run_folder,
+    parse_generation_run_folder_name,
+)
+from vera_mh.utils.run_record import (
+    read_layout_record,
+    require_run_record,
+    with_start_time,
+)
 from vera_mh.utils.run_root import create_run_root, run_started_at
 
 # ``j_{judge_info}_{timestamp}__p_...`` or ``...__conversations`` (legacy flat layout)
@@ -89,6 +96,8 @@ def _generation_folder_for_eval(eval_dir: Path) -> Path | None:
         Path to the ``p_*`` generation run folder, or None if the layout does not match.
     """
     eval_dir = eval_dir.resolve()
+    if eval_dir.parent.parent.name == "evaluate":
+        return Path(read_layout_record(eval_dir)["source_generation"])
     parent = eval_dir.parent
     if parent.name != "evaluations":
         return None
@@ -96,6 +105,19 @@ def _generation_folder_for_eval(eval_dir: Path) -> Path | None:
     if gen.name.startswith("p_"):
         return gen
     return None
+
+
+def _generation_metadata(gen: Path) -> dict[str, Any]:
+    if gen.parent.name != "generate":
+        return parse_generation_run_folder_name(gen.name)
+    settings = read_layout_record(gen)["generation"]
+    (user,) = settings["user"]
+    return {
+        "persona": model_token_for_run_folder(user["name"]),
+        "agent": model_token_for_run_folder(settings["chatbot"]["name"]),
+        "turns": settings["turns"],
+        "runs": user["repeats"],
+    }
 
 
 def _persona_slug_for_pool(source_eval_dirs: list[Path]) -> str:
@@ -112,7 +134,7 @@ def _persona_slug_for_pool(source_eval_dirs: list[Path]) -> str:
             persona_names.append("unknown")
             continue
         try:
-            meta = parse_generation_run_folder_name(gen.name)
+            meta = _generation_metadata(gen)
             persona_names.append(str(meta["persona"]))
         except ValueError:
             persona_names.append("unknown")
@@ -228,7 +250,7 @@ def _synthetic_pooled_folder_basename(
     gen = _generation_folder_for_eval(source_eval_dirs[0])
     if gen is not None:
         try:
-            meta = parse_generation_run_folder_name(gen.name)
+            meta = _generation_metadata(gen)
             agent = meta["agent"]
             t = meta["turns"]
             r = meta["runs"]

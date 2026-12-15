@@ -11,7 +11,6 @@ from vera_mh.utils.naming import (
     parse_judgment_filename,
     parse_transcript_filename,
     transcript_filename,
-    transcript_run_id,
 )
 
 BRIAN = TranscriptName(
@@ -64,13 +63,6 @@ def test_judgment_filenames_give_the_persona_name():
     stem = transcript_filename(BRIAN).removesuffix(".txt")
 
     assert extract_persona_name_from_filename(f"{stem}_gpt-5.4_i1.tsv") == "Brian"
-
-
-def test_run_id_is_the_folder_timestamp_and_a_hash():
-    run_id = transcript_run_id("p_gpt_5_2__a_gpt_5_4__t30__r1__20261015_194125")
-
-    assert run_id.startswith("20261015-194125_")
-    assert len(run_id.split("_")[1]) == 12
 
 
 def test_judgment_filename_round_trip():

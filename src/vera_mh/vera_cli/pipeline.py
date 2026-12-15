@@ -74,6 +74,7 @@ from vera_mh.utils.config_schema import (
     RunConfig,
     ScoringSpec,
 )
+from vera_mh.utils.naming import generation_output_base
 from vera_mh.utils.run_record import build_run_record
 from vera_mh.utils.utils import parse_key_value_list
 
@@ -401,10 +402,8 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
         personas=personas,
         persona_annotation_columns=annotation_columns,
     ).complete(
-        conversations=[str(Path(run_folder) / "conversations")],
-        # Evaluations land beside the transcripts that produced them, the same
-        # default `vera judge` applies when `--output` is omitted.
-        output=str(Path(run_folder) / "evaluations"),
+        conversations=[run_folder],
+        output=str(generation_output_base(Path(run_folder))),
     )
     _, evaluation_folder = await run_judging(
         judging,

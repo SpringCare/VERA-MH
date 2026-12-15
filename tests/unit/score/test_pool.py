@@ -10,17 +10,9 @@ import pytest
 
 from tests.mocks.run_record import minimal_run_record
 from vera_mh.score import pool
-from vera_mh.utils.naming import build_generation_run_folder_name
 
-# Generation-run folder names, built with the real naming helper so the tests
-# follow its format. The folders themselves are created under `tmp_path` by
-# `_nested_eval`; nothing has to exist beforehand.
-GEN_RUN = build_generation_run_folder_name(
-    "claude-opus-4-5", "gpt-5.4-nano", 30, 1, "20260422_150000"
-)
-GEN_RUN_B = build_generation_run_folder_name(
-    "gpt-5.2", "gpt-5.4-nano", 30, 1, "20260422_160000"
-)
+GEN_RUN = "p_claude_opus_4_5__a_gpt_5_4_nano__t30__r1__20260422_150000"
+GEN_RUN_B = "p_gpt_5_2__a_gpt_5_4_nano__t30__r1__20260422_160000"
 
 
 def _nested_eval(tmp_path: Path, gen_run: str, eval_name: str) -> Path:

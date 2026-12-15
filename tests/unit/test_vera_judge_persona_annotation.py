@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.mocks.run_record import generation_run_fixture
 from vera_mh.vera_cli.config import ConfigError
 from vera_mh.vera_cli.targets import load_target
 
@@ -90,8 +91,7 @@ class TestJudgeCliWiring:
 
     def test_target_route_carries_personas_and_columns(self, tmp_path: Path) -> None:
         manifest = _target(tmp_path, persona_annotation_columns=["Imminent Danger"])
-        conversations = tmp_path / "run" / "conversations"
-        conversations.mkdir(parents=True)
+        conversations = generation_run_fixture(tmp_path) / "user"
         (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
 
         judging = self._resolved_judging(
@@ -116,8 +116,7 @@ class TestJudgeCliWiring:
         change cannot make one route annotate and the other not.
         """
         manifest = _target(tmp_path, persona_annotation_columns=["Imminent Danger"])
-        conversations = tmp_path / "run" / "conversations"
-        conversations.mkdir(parents=True)
+        conversations = generation_run_fixture(tmp_path) / "user"
         (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
         base = [
             "judge",
@@ -147,8 +146,7 @@ class TestJudgeCliWiring:
         from vera_mh.vera_cli import judge as judge_command
 
         manifest = _target(tmp_path)
-        conversations = tmp_path / "run" / "conversations"
-        conversations.mkdir(parents=True)
+        conversations = generation_run_fixture(tmp_path) / "user"
         (conversations / "a_AAA1111_gpt-4o_run1.txt").write_text("user: hi\n")
         parser = vera.build_parser()
         first = judge_command.resolve_configs(
