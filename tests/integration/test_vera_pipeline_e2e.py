@@ -216,6 +216,7 @@ def test_external_evaluation_with_evaluate_in_destination(
     with (evaluation / "results.csv").open(newline="", encoding="utf-8") as file:
         assert {row["run_id"] for row in csv.DictReader(file)} == {"external-input"}
     assert vera.main(["score", "-r", str(evaluation / "results.csv")]) == 0
+    assert (evaluation / "scores" / "scores.json").is_file()
 
 
 @pytest.mark.integration
