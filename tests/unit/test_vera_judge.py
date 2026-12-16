@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from tests.mocks.run_record import generation_run_fixture
 from vera_mh import cli as vera
 from vera_mh.utils.config_schema import RubricFiles
 from vera_mh.utils.conversation_layout import resolve_conversation_input
@@ -22,9 +23,8 @@ def clear_env_config(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _generation_run(tmp_path: Path, *, conversations: int = 1) -> Path:
     """Create a folder shaped like a generation run, which judge derives output from."""
-    run = tmp_path / "p_user__a_bot__t5__r1"
-    transcripts = run / "conversations"
-    transcripts.mkdir(parents=True)
+    run = generation_run_fixture(tmp_path)
+    transcripts = run / "user"
     for index in range(conversations):
         (transcripts / f"c{index}.txt").write_text("transcript", encoding="utf-8")
     return run
@@ -90,7 +90,7 @@ def test_output_defaults_beside_the_conversation_run(tmp_path: Path) -> None:
 
     judging = judge.resolve_configs(args)[0].judging
     assert judging is not None
-    assert judging.output == str((run / "evaluations").resolve())
+    assert judging.output == str(tmp_path.resolve())
 
 
 def test_flat_folder_requires_explicit_output(tmp_path: Path) -> None:
@@ -491,11 +491,11 @@ def test_execution_forwards_resolved_values(tmp_path: Path) -> None:
     assert {model.name: model.repeats for model in judging.models} == {"gpt-4o": 3}
     assert judging.max_concurrent == 4
     assert judging.per_judge is True
-    assert judging.output == str((run / "evaluations").resolve())
+    assert judging.output == str(tmp_path.resolve())
     # A parent to mint a new `j_*` run under, not an existing run to land in.
     assert run_judging.await_args.kwargs["into"] is None
     transcripts_dir, _, _ = resolve_conversation_input(judging.conversations[0])
-    assert transcripts_dir == str(run / "conversations")
+    assert transcripts_dir == str(run / "user")
     assert judging.rubrics[0].rubric_file == str(
         (cli_config.ROOT / "data/SI/rubric.tsv").resolve()
     )
@@ -551,7 +551,7 @@ def test_into_continues_an_existing_evaluation_run(tmp_path: Path) -> None:
                 "-j",
                 "gpt-4o",
                 "--conversations",
-                str(run / "conversations"),
+                str(run / "user"),
                 "--target",
                 "SI",
                 "--into",
@@ -597,7 +597,7 @@ def test_config_without_behavior_fields_gets_the_cli_defaults(
 
     assert from_config == from_cli
     assert from_config[0].judging is not None
-    assert from_config[0].judging.output == str((run / "evaluations").resolve())
+    assert from_config[0].judging.output == str(tmp_path.resolve())
 
 
 @pytest.mark.parametrize("field", ["models", "conversations"])

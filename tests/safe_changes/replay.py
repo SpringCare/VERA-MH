@@ -264,7 +264,9 @@ def run_vera(command: str, work: Path, create_llm: Callable[..., Any]) -> Path:
         )
     if exit_code != 0:
         raise RuntimeError(f"vera {command} exited with {exit_code}")
-    (run_folder,) = (work / "output").iterdir()
+    (run_folder,) = (
+        work / "output" / config["target"] / CHATBOT / "generate"
+    ).iterdir()
     return run_folder
 
 
@@ -279,7 +281,7 @@ def run_generate(work: Path, create_llm: Callable[..., Any]) -> Path:
 # Recorded conversation files start with a random 6-character tag.
 RANDOM_TAG = re.compile(r"^[0-9a-f]{6}_")
 # The run ID in a name-first filename: a timestamp and a 12-character hash.
-RUN_ID = re.compile(r"\d{8}-\d{6}_[0-9a-f]{12}")
+RUN_ID = re.compile(r"\d{8}-\d{6}_(?:\d{6}_)?[0-9a-f]{12}")
 JUDGE_SUFFIX = re.compile(r"__judge-(.+)__i(\d+)")
 
 
@@ -307,7 +309,7 @@ def outputs(run_folder: Path) -> dict[str, str]:
     """
     found = transcripts(run_folder)
 
-    (evaluation,) = (run_folder / "evaluations").iterdir()
+    (evaluation,) = (run_folder.parents[1] / "evaluate" / run_folder.name).iterdir()
     with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     for row in rows:
@@ -329,7 +331,7 @@ def transcripts(run_folder: Path) -> dict[str, str]:
     """The run's conversations, keyed like the recording's expected/ folder."""
     return {
         f"transcripts/{recorded_name(path.name)}": path.read_text(encoding="utf-8")
-        for path in sorted((run_folder / "conversations").glob("*.txt"))
+        for path in sorted((run_folder / USER).glob("*.txt"))
     }
 
 

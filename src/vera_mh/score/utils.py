@@ -13,7 +13,9 @@ from vera_mh.utils.judge_results import (
     extract_persona_name_from_filename,
     load_persona_column,
 )
+from vera_mh.utils.naming import judge_model_label, model_token_for_run_folder
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
+from vera_mh.utils.run_record import read_layout_record_if_present
 
 # ============================================================================
 # VERA-MH v1.x Score Formula Documentation
@@ -392,6 +394,22 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
         Dictionary with 'judge', 'persona', and 'agent' keys, or 'Unknown' if not found
     """
     path = Path(path_input)
+
+    evaluation = path.parent if path.is_file() else path
+    record = read_layout_record_if_present(evaluation)
+    if record is not None and "judging" in record:
+        source = record.get("generation_metadata")
+        judge = judge_model_label(record["judging"]["models"]).replace("_", " ")
+        if source is None:
+            return {"judge": judge, "persona": "Unknown", "agent": "Unknown"}
+        return {
+            "judge": judge,
+            "persona": " + ".join(
+                model_token_for_run_folder(model).replace("_", " ")
+                for model in source["user_models"]
+            ),
+            "agent": model_token_for_run_folder(source["chatbot"]).replace("_", " "),
+        }
 
     # If it's a file (e.g., results.csv), get the parent directory name
     # If it's a directory, use the directory name directly

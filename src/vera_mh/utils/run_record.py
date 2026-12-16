@@ -40,12 +40,24 @@ HASH_FILE = "config.json.sha256"
 
 # Top-level keys a run record adds to a run config. `--config` accepts them so
 # a record can be run again.
-RECORD_ONLY_KEYS = frozenset({"format_version", "inputs", "provenance"})
+OUTPUT_LAYOUT_VERSION = 1
+RECORD_ONLY_KEYS = frozenset(
+    {
+        "format_version",
+        "inputs",
+        "provenance",
+        "output_layout_version",
+        "run_id",
+        "evaluation_id",
+        "generation_metadata",
+        "output_target",
+    }
+)
 
 # Left out of the hash. `provenance` says where the run came from; in
 # `invocation`, `debug` only adds logging and `sample` only runs a subset for a
 # quick check, so neither changes how any conversation is produced.
-UNHASHED_KEYS = frozenset({"provenance", "invocation"})
+UNHASHED_KEYS = frozenset({"provenance", "invocation", "run_id", "evaluation_id"})
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -92,6 +104,35 @@ def write_run_record(run_root: Path, record: dict[str, Any]) -> None:
         json.dumps(record, indent=2) + "\n", encoding="utf-8"
     )
     (run_root / HASH_FILE).write_text(record_hash(record) + "\n", encoding="utf-8")
+
+
+def read_layout_record(root: Path) -> dict[str, Any]:
+    """Validate the layout before a command reads or writes run artifacts."""
+    path = root / RECORD_FILE
+    if not path.is_file():
+        raise ValueError(f"{root} has no config.json with an output layout version")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(record, dict)
+        or record.get("output_layout_version") != OUTPUT_LAYOUT_VERSION
+    ):
+        raise ValueError(f"{path} has a missing or unsupported output layout version")
+    run_id = record.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        raise ValueError(f"{path} has no run ID")
+    return record
+
+
+def read_layout_record_if_present(root: Path) -> dict[str, Any] | None:
+    """Read a versioned run record when one accompanies the input."""
+    if not (root / RECORD_FILE).is_file():
+        return None
+    return read_layout_record(root)
+
+
+def evaluation_run_id(root: Path) -> str:
+    record = read_layout_record_if_present(root)
+    return record["run_id"] if record is not None else root.name
 
 
 def require_run_record(record: dict[str, Any] | None) -> dict[str, Any]:

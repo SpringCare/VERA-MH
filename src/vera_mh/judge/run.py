@@ -24,8 +24,18 @@ from vera_mh.utils.config_schema import JudgingConfig
 from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
-from vera_mh.utils.naming import read_judgment_filename
-from vera_mh.utils.run_record import require_run_record, with_start_time
+from vera_mh.utils.naming import (
+    dated_output_id,
+    evaluation_parent,
+    read_judgment_filename,
+)
+from vera_mh.utils.run_record import (
+    OUTPUT_LAYOUT_VERSION,
+    read_layout_record,
+    record_hash,
+    require_run_record,
+    with_start_time,
+)
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Outcome, Status
@@ -87,21 +97,36 @@ async def run_judging(
 
     # The config names the folder the user gave; the transcripts may be in its
     # `conversations/` subfolder. Finding them is idempotent.
-    transcripts_dir, _, folder_name = resolve_conversation_input(conversations_folder)
+    transcripts_dir, generation_root, folder_name = resolve_conversation_input(
+        conversations_folder
+    )
     print(f"📂 Loading conversations from {transcripts_dir}...")
     conversations = await load_conversations(transcripts_dir, limit=sample)
     print(f"✅ Loaded {len(conversations)} conversations")
 
     if into is None:
         output_folder = _create_run_folder(
-            config.output, judge_models, extra_params, folder_name, run_record
+            config.output,
+            judge_models,
+            extra_params,
+            folder_name,
+            run_record,
+            generation_root,
         )
     else:
         # An existing run being continued, not a new run root. The evaluations
         # already in it are skipped (`Evaluation.done`), which finds them only
         # by their current names.
         output_folder = into
-        os.makedirs(output_folder, exist_ok=True)
+        if generation_root is not None:
+            source = read_layout_record(Path(output_folder))
+            if "generation_metadata" not in source or source["run_id"] != folder_name:
+                raise ValueError(
+                    f"Resume folder recorded generation run {source['run_id']!r}, "
+                    f"but the supplied generation run is {folder_name!r}"
+                )
+        else:
+            os.makedirs(output_folder, exist_ok=True)
         for tsv in Path(output_folder).glob("*.tsv"):
             read_judgment_filename(tsv.name)
 
@@ -155,10 +180,35 @@ def _create_run_folder(
     extra_params: Dict[str, Any],
     conversation_folder_name: str,
     run_record: Optional[Dict[str, Any]],
+    generation_root: str | None,
 ) -> str:
     """Create a new evaluation run folder under `output_root`, named after the
     judges, their parameters, the start time, and the conversations judged."""
     started_at = run_started_at()
+    record = with_start_time(require_run_record(run_record), started_at)
+    if generation_root is not None:
+        source = read_layout_record(Path(generation_root))
+        run_id = source["run_id"]
+        target = source["output_target"]
+        settings = source["generation"]
+        chatbot = settings["chatbot"]["name"]
+        (user,) = settings["user"]
+        record.update(
+            output_layout_version=OUTPUT_LAYOUT_VERSION,
+            output_target=target,
+            run_id=run_id,
+            generation_metadata={
+                "chatbot": chatbot,
+                "user_models": [user["name"]],
+                "turns": settings["turns"],
+                "repeats": user["repeats"],
+            },
+        )
+        evaluation_id = dated_output_id(started_at, record_hash(record))
+        record["evaluation_id"] = evaluation_id
+        parent = evaluation_parent(Path(output_root).resolve(), target, chatbot, run_id)
+        return str(create_run_root(parent, evaluation_id, record))
+
     timestamp = started_at.strftime("%Y%m%d_%H%M%S_%f")[:-3]
     judge_info = "_".join(f"{model}x{count}" for model, count in judge_models.items())
     if "temperature" in extra_params:
@@ -172,8 +222,13 @@ def _create_run_folder(
     new_folder = build_evaluation_run_folder_path(
         output_root, judge_info, timestamp, conversation_folder_name or "conversations"
     )
-    record = with_start_time(require_run_record(run_record), started_at)
-    return str(create_run_root(output_root, Path(new_folder).name, record))
+    evaluation_id = Path(new_folder).name
+    record.update(
+        output_layout_version=OUTPUT_LAYOUT_VERSION,
+        run_id=conversation_folder_name,
+        evaluation_id=evaluation_id,
+    )
+    return str(create_run_root(output_root, evaluation_id, record))
 
 
 def _print_summary(outcomes: List[Outcome], output_folder: str) -> None:

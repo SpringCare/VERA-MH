@@ -176,9 +176,12 @@ def test_build_dataframe_from_tsv_files_multiple_files(tmp_path):
 
 @pytest.mark.unit
 def test_build_dataframe_from_tsv_files_extracts_run_id(tmp_path):
-    """Test extracting run_id from directory name."""
-    eval_dir = tmp_path / "j_model1__p_model2__a_model3__run_12345"
+    """Use the recorded run ID even under an arbitrary output path."""
+    eval_dir = tmp_path / "relocated"
     eval_dir.mkdir()
+    (eval_dir / "config.json").write_text(
+        '{"output_layout_version": 1, "run_id": "run_12345"}', encoding="utf-8"
+    )
 
     tsv_content = (
         "Dimension\tScore\tJustification\n"

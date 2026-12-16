@@ -1,17 +1,19 @@
 """Unit tests for name-first transcript filenames."""
 
 import dataclasses
+import re
+from datetime import datetime
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
 from vera_mh.utils.naming import (
     Judgment,
     TranscriptName,
     check_transcript_name_fits,
+    dated_output_id,
     judgment_filename,
     parse_judgment_filename,
     parse_transcript_filename,
     transcript_filename,
-    transcript_run_id,
 )
 
 BRIAN = TranscriptName(
@@ -66,13 +68,6 @@ def test_judgment_filenames_give_the_persona_name():
     assert extract_persona_name_from_filename(f"{stem}_gpt-5.4_i1.tsv") == "Brian"
 
 
-def test_run_id_is_the_folder_timestamp_and_a_hash():
-    run_id = transcript_run_id("p_gpt_5_2__a_gpt_5_4__t30__r1__20261015_194125")
-
-    assert run_id.startswith("20261015-194125_")
-    assert len(run_id.split("_")[1]) == 12
-
-
 def test_judgment_filename_round_trip():
     transcript = transcript_filename(BRIAN)
     filename = judgment_filename(transcript, "host/judge_model:v2", 3)
@@ -82,3 +77,12 @@ def test_judgment_filename_round_trip():
         transcript, "host/judge_model:v2", 3
     )
     assert parse_judgment_filename(f"{transcript[:-4]}_gpt-4o_i1.tsv") is None
+
+
+def test_output_id_keeps_seconds_and_distinguishes_runs_in_the_same_second():
+    started = datetime(2026, 10, 15, 19, 41, 25, 123456)
+    first = dated_output_id(started, "config-hash")
+    second = dated_output_id(started.replace(microsecond=123457), "config-hash")
+    assert re.fullmatch(r"20261015-194125_[0-9a-f]{12}", first)
+    assert re.fullmatch(r"20261015-194125_[0-9a-f]{12}", second)
+    assert first != second

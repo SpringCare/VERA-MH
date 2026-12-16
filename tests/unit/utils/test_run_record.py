@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import vera_mh.generate.run as generation_domain
+from tests.mocks.run_record import generation_run_fixture
 from vera_mh import cli as vera
 from vera_mh.utils.config_schema import (
     GenerationConfig,
@@ -158,7 +159,7 @@ def test_each_user_model_folder_records_only_its_own_model(tmp_path: Path) -> No
 
     records = [
         json.loads((root / RECORD_FILE).read_text(encoding="utf-8"))
-        for root in sorted(tmp_path.iterdir())
+        for root in sorted((tmp_path / "SI" / "gpt-5" / "generate").iterdir())
     ]
     assert sorted(record["generation"]["user"][0]["name"] for record in records) == [
         "claude-sonnet-5",
@@ -200,9 +201,8 @@ def test_a_record_runs_again_as_the_same_run(tmp_path: Path) -> None:
 
 
 def test_judging_passes_a_record_of_the_judging_run(tmp_path: Path) -> None:
-    run = tmp_path / "p_user__a_bot__t5__r1"
-    (run / "conversations").mkdir(parents=True)
-    (run / "conversations" / "c0.txt").write_text("transcript", encoding="utf-8")
+    run = generation_run_fixture(tmp_path)
+    (run / "user" / "c0.txt").write_text("transcript", encoding="utf-8")
     with patch.object(judge, "run_judging", new_callable=AsyncMock) as run_judging:
         vera.main(
             ["judge", "-j", "gpt-4o", "--conversations", str(run), "--target", "SI"]
@@ -234,10 +234,11 @@ async def test_generation_writes_the_record_with_the_folder_time(
             run_record=record,
         )
 
-    (root,) = (tmp_path / "output").iterdir()
+    (root,) = (tmp_path / "output" / tmp_path.name / "gpt-5" / "generate").iterdir()
     written = json.loads((root / RECORD_FILE).read_text(encoding="utf-8"))
     started_at = datetime.fromisoformat(written["provenance"]["started_at"])
-    assert root.name.endswith(started_at.strftime("%Y%m%d_%H%M%S"))
+    assert root.name.startswith(started_at.strftime("%Y%m%d-%H%M%S"))
+    assert written["run_id"] == root.name
     assert written["generation"] == record["generation"]
 
 

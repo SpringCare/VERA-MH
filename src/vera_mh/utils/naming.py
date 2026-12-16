@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 from urllib.parse import unquote
 
 
@@ -14,49 +14,50 @@ def model_token_for_run_folder(model_name: str) -> str:
     return model_name.replace("-", "_").replace(".", "_")
 
 
-def build_generation_run_folder_name(
-    persona_model: str,
-    agent_model: str,
-    max_turns: int,
-    runs_per_prompt: int,
-    timestamp: str,
-) -> str:
-    """
-    Basename only (no parent path):
-    p_{persona}__a_{agent}__t{turns}__r{runs}__{timestamp}
-    """
-    p = model_token_for_run_folder(persona_model)
-    a = model_token_for_run_folder(agent_model)
-    return f"p_{p}__a_{a}__t{max_turns}__r{runs_per_prompt}__{timestamp}"
+def output_root(base: Path, target: str, chatbot: str) -> Path:
+    return base / _folder_component(target) / _folder_component(chatbot)
 
 
-def parse_generation_run_folder_name(folder_name: str) -> Dict[str, Any]:
-    """
-    Parse a generation run folder basename:
-      p_{persona}__a_{agent}__t{turns}__r{runs}__{timestamp}
-    """
-    pattern = (
-        r"^p_(?P<persona>.+)__a_(?P<agent>.+)__t(?P<turns>\d+)__r(?P<runs>\d+)__"
-        r"(?P<timestamp>\d{8}_\d{6})$"
+def generation_folder(base: Path, target: str, chatbot: str, run_id: str) -> Path:
+    return output_root(base, target, chatbot) / "generate" / _folder_component(run_id)
+
+
+def evaluation_parent(base: Path, target: str, chatbot: str, run_id: str) -> Path:
+    return output_root(base, target, chatbot) / "evaluate" / _folder_component(run_id)
+
+
+def generation_output_base(run: Path) -> Path:
+    """The configured output directory above target and chatbot."""
+    return run.parents[3]
+
+
+def generation_transcripts(run: Path, user_model: str) -> Path:
+    return run / _folder_component(user_model)
+
+
+def _folder_component(value: str) -> str:
+    if not value:
+        raise ValueError("output path components must be nonempty")
+    encoded = _encode_field(value)
+    if encoded in {".", ".."}:
+        return "%2E" * len(encoded)
+    return encoded
+
+
+def judge_model_label(models: list[dict[str, Any]]) -> str:
+    first = models[0]
+    names = "_".join(f"{model['name']}x{model['repeats']}" for model in models)
+    return names + "".join(
+        f"_{key}{value}"
+        for key, value in first.items()
+        if key not in {"name", "repeats"}
     )
-    match = re.match(pattern, folder_name)
-    if not match:
-        raise ValueError(
-            "Resume mode requires --output to be a run folder with format "
-            "'p_{persona}__a_{agent}__t{turns}__r{runs}__{timestamp}'."
-        )
-    return {
-        "persona": match.group("persona"),
-        "agent": match.group("agent"),
-        "turns": int(match.group("turns")),
-        "runs": int(match.group("runs")),
-        "timestamp": match.group("timestamp"),
-    }
 
 
-def is_generation_run_folder_basename(name: str) -> bool:
-    """True if basename looks like a generation run folder (p_*__a_*...)."""
-    return name.startswith("p_") and "__a_" in name
+def dated_output_id(started_at: datetime, config_hash: str) -> str:
+    """Use seconds in the visible timestamp and distinguish same-second runs."""
+    run_hash = sha256(f"{config_hash}:{started_at.isoformat()}".encode()).hexdigest()
+    return f"{started_at:%Y%m%d-%H%M%S}_{run_hash[:12]}"
 
 
 def add_timestamp_to_path(path: Path) -> Path:
@@ -91,21 +92,6 @@ class TranscriptName:
 
 # Fields in a transcript filename are joined with this separator.
 FIELD_SEPARATOR = "__"
-
-
-def transcript_run_id(run_folder_name: str) -> str:
-    """The run ID written into transcript filenames.
-
-    Until generation moves to the stage-first folders, it comes from the run
-    folder name: its timestamp plus the first 12 hex characters of a SHA-256
-    of the whole name, so two folders started in the same second still differ.
-    A folder with another name, such as one picked for a test, is used as is.
-    """
-    timestamp = re.search(r"__(\d{8})_(\d{6})$", run_folder_name)
-    if timestamp is None:
-        return run_folder_name
-    digest = sha256(run_folder_name.encode()).hexdigest()[:12]
-    return f"{timestamp[1]}-{timestamp[2]}_{digest}"
 
 
 # Characters some filesystem rejects in a filename, plus `%`, which starts

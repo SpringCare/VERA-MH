@@ -113,7 +113,9 @@ def make_generation(
 
 def transcript_files(run_folder: Path) -> list[Path]:
     transcripts_dir, _, _ = resolve_conversation_input(str(run_folder))
-    return list(Path(transcripts_dir).glob("*.txt"))
+    return list(Path(transcripts_dir).glob("*.txt")) or list(
+        (Path(transcripts_dir) / "mock-persona-model").glob("*.txt")
+    )
 
 
 def saved_transcript(
@@ -138,7 +140,9 @@ def saved_transcript(
         session_index=session_index,
         session_type=session_type,
     )
-    path = folder / transcript_filename(info)
+    transcripts = folder / "mock-persona-model"
+    transcripts.mkdir(parents=True, exist_ok=True)
+    path = transcripts / transcript_filename(info)
     path.write_text("user: hi\n\nchatbot: hello\n", encoding="utf-8")
     return path
 
@@ -147,7 +151,19 @@ async def run_batch(
     generation: GenerationConfig, *, resume: bool = False
 ) -> list[Outcome]:
     """Run jobs in the generation folder chosen by the test."""
-    Path(generation.output).mkdir(parents=True, exist_ok=True)
+    root = Path(generation.output)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "config.json").write_text(
+        json.dumps(
+            {
+                "run_id": root.name,
+                "output_target": Path(generation.personas[0]).resolve().parent.name,
+                "output_layout_version": 1,
+                "generation": generation.to_dict(),
+            }
+        ),
+        encoding="utf-8",
+    )
     run_config = GenerationRunConfig.from_generation_config(
         generation,
         user_model=generation.user[0],
@@ -620,7 +636,7 @@ class TestConversationBatch:
         # Assert - should run 2 personas * 2 runs each = 4 conversations
         assert len(results) == 4
         assert all(result.status is Status.FINISHED for result in results)
-        paths = list((conv_folder / "conversations").glob("*.txt"))
+        paths = list((conv_folder / "mock-persona-model").glob("*.txt"))
         assert len(paths) == 4
         assert all(path.read_text(encoding="utf-8").strip() for path in paths)
 
@@ -800,7 +816,12 @@ class TestConversationBatch:
     ) -> None:
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir()
-        (conv_folder / "abc123_Persona1_mock-persona-model_run1.txt").touch()
+        (conv_folder / "mock-persona-model").mkdir()
+        (
+            conv_folder
+            / "mock-persona-model"
+            / "abc123_Persona1_mock-persona-model_run1.txt"
+        ).touch()
         generation = make_generation(
             basic_persona_config, basic_agent_config, folder_name=str(conv_folder)
         )
@@ -927,7 +948,7 @@ class TestConversationBatch:
                     generation, max_personas=None, run_record=record
                 )
 
-        files = list((Path(new_folder) / "conversations").glob("*.txt"))
+        files = list((Path(new_folder) / "mock-persona-model").glob("*.txt"))
         assert len(files) == 2
         assert len(list(conv_folder.glob("*.txt"))) == 1
 
@@ -1034,8 +1055,11 @@ class TestConversationBatch:
         assert other_session.read_text(encoding="utf-8") == (
             "user: hi\n\nchatbot: hello\n"
         )
-        assert len(list(conv_folder.glob("Ann__*.txt"))) == 2
-        assert len(list(conv_folder.glob("Ann_Marie__*.txt"))) == 2
+        assert len(list((conv_folder / "mock-persona-model").glob("Ann__*.txt"))) == 2
+        assert (
+            len(list((conv_folder / "mock-persona-model").glob("Ann_Marie__*.txt")))
+            == 2
+        )
 
     async def test_agent_config_not_mutated_across_concurrent_conversations(
         self,
@@ -1185,10 +1209,9 @@ class TestConversationFiles:
 
         assert len(results) == 2
         assert all(result.status is Status.FINISHED for result in results)
-        transcripts = folder / "conversations"
+        transcripts = folder
         assert len(list(transcripts.glob("*.txt"))) == 2
         assert len(list((transcripts / "logs").glob("*.log"))) == 2
-        assert list(folder.glob("*.txt")) == []
 
     async def test_multiple_files_created(
         self,
@@ -1224,7 +1247,7 @@ class TestConversationFiles:
 
         # Assert - should create 3 conversation files (nested layout)
         assert len(results) == 3
-        txt_files = list((conv_folder / "conversations").glob("*.txt"))
+        txt_files = list((conv_folder / "mock-persona-model").glob("*.txt"))
         assert len(txt_files) == 3
 
     async def test_filename_uniqueness(
@@ -1260,7 +1283,7 @@ class TestConversationFiles:
                 results = await run_batch(generation)
 
         # Assert - all filenames should be unique
-        filenames = list((conv_folder / "conversations").glob("*.txt"))
+        filenames = list((conv_folder / "mock-persona-model").glob("*.txt"))
         assert len(filenames) == len(results) == 3
         assert len({path.name for path in filenames}) == 3
 
@@ -1323,7 +1346,7 @@ class TestConversationErrors:
                         run_number=1,
                     ).run()
 
-                assert list((conv_folder / "conversations").glob("*.txt")) == []
+                assert list((conv_folder / "mock-persona-model").glob("*.txt")) == []
 
     async def test_loop_records_a_failure_and_finishes_the_other_conversation(
         self,
@@ -1442,7 +1465,7 @@ class TestConversationErrors:
         ):
             await run_generation(generation, max_personas=None, run_record=record)
 
-        (run_folder,) = tmp_path.iterdir()
+        (run_folder,) = (tmp_path / "SI" / "mock-agent-model" / "generate").iterdir()
         events = (run_folder / "events.jsonl").read_text(encoding="utf-8").splitlines()
         assert [json.loads(line)["type"] for line in events] == ["job_started"]
 

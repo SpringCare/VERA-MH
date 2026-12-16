@@ -8,7 +8,6 @@ outside the generation domain.
 from __future__ import annotations
 
 import copy
-import os
 import shlex
 import sys
 from collections import Counter
@@ -17,18 +16,22 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
-from vera_mh.utils.conversation_layout import resolve_conversation_input
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.naming import (
     TranscriptName,
-    build_generation_run_folder_name,
     check_transcript_name_fits,
-    model_token_for_run_folder,
-    parse_generation_run_folder_name,
+    dated_output_id,
+    generation_folder,
+    generation_transcripts,
     parse_transcript_filename,
-    transcript_run_id,
 )
-from vera_mh.utils.run_record import require_run_record, with_start_time
+from vera_mh.utils.run_record import (
+    OUTPUT_LAYOUT_VERSION,
+    read_layout_record,
+    record_hash,
+    require_run_record,
+    with_start_time,
+)
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
 from vera_mh.workers.job import Outcome, Status
@@ -175,14 +178,13 @@ async def run_generation_for_user_model(
         user_language=run_config.user_language,
         max_personas=run_config.max_personas,
     )
-    transcripts_dir, _, _ = resolve_conversation_input(run_config.run_folder)
+    root = Path(run_config.run_folder)
     user_model = run_config.user_model
     chatbot = run_config.chatbot.name
-    # Persona files live in their target's folder, such as data/SI/personas.tsv.
-    target = Path(run_config.persona_file).resolve().parent.name
-    run_id = transcript_run_id(
-        os.path.basename(os.path.normpath(run_config.run_folder))
-    )
+    record = read_layout_record(root)
+    target = record["output_target"]
+    run_id = record["run_id"]
+    transcripts_dir = str(generation_transcripts(root, user_model.name))
 
     # Check every name before any model call, so a bad one doesn't stop the
     # run partway through.
@@ -280,35 +282,34 @@ def _check_run_folder_matches(
     run_folder: str, generation: GenerationConfig, user: ModelSpec
 ) -> None:
     """Refuse to continue a run folder made with other models, turns, or repeats."""
-    if not os.path.isdir(run_folder):
+    record = read_layout_record(Path(run_folder))
+    settings = record["generation"]
+    target = Path(generation.personas[0]).resolve().parent.name
+    recorded_models = {model["name"]: model for model in settings["user"]}
+    supplied_models = {user.name: user.to_dict()}
+    for field, recorded, supplied in (
+        ("target", record["output_target"], target),
+        ("chatbot model", settings["chatbot"]["name"], generation.chatbot.name),
+        ("user models", sorted(recorded_models), sorted(supplied_models)),
+        ("max turns", settings["turns"], generation.turns),
+    ):
+        if recorded != supplied:
+            raise ValueError(
+                f"Resume folder recorded {field} {recorded!r}, but got {supplied!r}"
+            )
+    recorded_repeats = recorded_models[user.name]["repeats"]
+    if recorded_repeats != user.repeats:
         raise ValueError(
-            "Resume mode requires --output to point to an existing run folder."
+            f"Resume folder recorded {recorded_repeats} repeats for {user.name!r}, "
+            f"but got {user.repeats}"
         )
-    run_meta = parse_generation_run_folder_name(
-        os.path.basename(os.path.normpath(run_folder))
-    )
-    expected_persona = model_token_for_run_folder(user.name)
-    expected_agent = model_token_for_run_folder(generation.chatbot.name)
-
-    if run_meta["persona"] != expected_persona:
+    if settings["chatbot"] != generation.chatbot.to_dict():
         raise ValueError(
-            "Resume folder persona model does not match current --user-agent. "
-            f"Expected p_{expected_persona}, got p_{run_meta['persona']}."
+            "Resume folder chatbot parameters differ from the supplied parameters"
         )
-    if run_meta["agent"] != expected_agent:
+    if recorded_models != supplied_models:
         raise ValueError(
-            "Resume folder provider model does not match current --provider-agent. "
-            f"Expected a_{expected_agent}, got a_{run_meta['agent']}."
-        )
-    if run_meta["turns"] != generation.turns:
-        raise ValueError(
-            "Resume folder max turns does not match current --turns. "
-            f"Expected t{generation.turns}, got t{run_meta['turns']}."
-        )
-    if run_meta["runs"] != user.repeats:
-        raise ValueError(
-            "Resume folder runs-per-prompt does not match current --runs. "
-            f"Expected r{user.repeats}, got r{run_meta['runs']}."
+            "Resume folder user parameters differ from the supplied parameters"
         )
 
 
@@ -317,17 +318,17 @@ def _create_run_folder(
     user: ModelSpec,
     run_record: Optional[Dict[str, Any]],
 ) -> str:
-    """Create a new run folder for one user model, with its `config.json`."""
+    """Create one run folder and persist its layout identity."""
     started_at = run_started_at()
-    name = build_generation_run_folder_name(
-        user.name,
-        generation.chatbot.name,
-        generation.turns,
-        user.repeats,
-        started_at.strftime("%Y%m%d_%H%M%S"),
-    )
+    target = Path(generation.personas[0]).resolve().parent.name
     record = with_start_time(require_run_record(run_record), started_at)
-    return str(create_run_root(generation.output, name, record))
+    record.update(output_layout_version=OUTPUT_LAYOUT_VERSION, output_target=target)
+    run_id = dated_output_id(started_at, record_hash(record))
+    record["run_id"] = run_id
+    folder = generation_folder(
+        Path(generation.output).resolve(), target, generation.chatbot.name, run_id
+    )
+    return str(create_run_root(folder.parent, folder.name, record))
 
 
 def _record_for_user(

@@ -29,8 +29,8 @@ artifacts while keeping each stage easy to browse.
 Each chatbot has three stage directories directly under
 `output/<target>/<chatbot>/`: `generate/`, `evaluate/`, and `score/`. Each
 stage puts a run's artifacts under the same `<run-id>/`. A new generation run
-gets an ID from its start timestamp and a short config hash, and a full
-pipeline creates that ID once and passes it to all three stages. A standalone
+gets an ID from its start time to the second and a short hash of its config and
+precise start time. A full pipeline creates that ID once and passes it to all three stages. A standalone
 `vera judge` on existing transcripts reuses their generation run ID. A
 standalone `vera score` reuses the run ID and evaluation ID from its input.
 

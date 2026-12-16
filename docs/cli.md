@@ -146,7 +146,7 @@ uv run vera judge \
 | `--conversations` | Generation run folder to judge (exactly one; judge folders separately and pool the results) | required |
 | `--target` | Target name or manifest path supplying the rubric | — |
 | `--rubric` | Use only this target's rubric and judge prompts (mutually exclusive with `--target`) | — |
-| `-o`, `--output` | Parent directory for the new evaluation folder | `<generation run>/evaluations/` |
+| `-o`, `--output` | Parent directory for the new evaluation folder | `the source run's output base` |
 | `--max-concurrent` | Maximum concurrent judge workers | unlimited |
 | `--per-judge` | Apply `--max-concurrent` per judge model instead of in total | total |
 | `--judge-params` | `k=v,...` provider parameters for every `-j` model | none |
@@ -164,7 +164,7 @@ Aggregates a judge run's `results.csv` into VERA-MH scores and charts. The resul
 
 ```bash
 uv run vera score \
-  -r output/<generation-run>/evaluations/<evaluation-run>/results.csv \
+  -r output/<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/results.csv \
   --personas data/SI/personas.tsv
 ```
 
@@ -185,8 +185,8 @@ Used behind the scenes by `vera pipeline`, so most users won't run it directly. 
 
 ```bash
 uv run vera pool --personas data/SI/personas.tsv \
-  --evaluations output/<generation-run-A>/evaluations/<evaluation-run-A> \
-               output/<generation-run-B>/evaluations/<evaluation-run-B>
+  --evaluations output/<target>/<chatbot>/evaluate/<run-id-A>/<eval-id-A> \
+               output/<target>/<chatbot>/evaluate/<run-id-B>/<eval-id-B>
 ```
 
 | Flag | Description | Default |
@@ -241,7 +241,7 @@ uv run vera generate -c gpt-5.4 -u claude-opus-4-5:1 --target SI \
 ```bash
 uv run vera judge -j gpt-5.4:1 --judge-params reasoning_effort=low \
   --conversations output/<generation-run> --target SI \
-  --into output/<generation-run>/evaluations/<evaluation-run>
+  --into output/<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>
 ```
 
 - **`--into` replaces `--output`.** They are mutually exclusive: `--output` names a parent to create a new run under; `--into` names the existing run to continue. Keep everything else in the original command the same.
@@ -276,23 +276,19 @@ To route Claude, OpenAI, or Gemini calls through a gateway such as LiteLLM, set 
 
 ## Output layout
 
-Each generation run gets its own folder under `--output`. Its evaluations nest inside it:
+Generated runs and their evaluations share the run ID under a target and chatbot.
 
-```
-output/
-└── p_<user>__a_<chatbot>__t<turns>__r<repeats>__<timestamp>/
-    ├── conversations/
-    │   ├── <id>_<persona>_<model>_run1.txt
-    │   └── logs/                   # one generation log per conversation
-    └── evaluations/
-        └── j_<judge>__.../
-            ├── <conversation>.tsv  # per-conversation ratings and reasoning
-            ├── results.csv         # all ratings
-            ├── logs/               # per-conversation judge logs
-            └── scores/             # written by vera score
+```text
+output/<target>/<chatbot>/
+  generate/<run-id>/                # config.json, events.jsonl
+    <user-model>/                   # name-first transcripts and logs
+  evaluate/<run-id>/<evaluation-id>/ # judgments, answers, results.csv and scores/
 ```
 
-Folder names still use the legacy `p_` (user) and `a_` (chatbot) prefixes. A layout organized by target and chatbot (`output/<target>/c_<chatbot>/...`) is specified in [vera-cli-use-cases.md](vera-cli-use-cases.md#naming) and not yet implemented.
+Pass the generation run folder or its user-model subfolder to `vera judge --conversations`.
+Each new evaluation gets a separate evaluation ID. `vera generate --into` takes the generation
+run folder and requires layout version 1. External transcript folders still require an explicit
+`vera judge --output` destination.
 
 ## Not built yet
 
