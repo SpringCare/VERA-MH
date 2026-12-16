@@ -323,11 +323,23 @@ def test_external_resume_checks_transcripts_after_a_move(
         )
     (evaluation,) = (output / "SI" / "mock-bot" / "evaluate" / "external").iterdir()
 
-    relocated = transcripts.rename(tmp_path / "renamed")
-    resume = args + ["--conversations", str(relocated), "--into", str(evaluation)]
     with patch.object(
         LLMFactory, "create_llm", side_effect=AssertionError("Unexpected model call")
     ) as factory:
+        assert (
+            vera.main(
+                [
+                    "judge",
+                    "--config",
+                    str(evaluation / "config.json"),
+                    "--into",
+                    str(evaluation),
+                ]
+            )
+            == 0
+        )
+        relocated = transcripts.rename(tmp_path / "renamed")
+        resume = args + ["--conversations", str(relocated), "--into", str(evaluation)]
         assert vera.main(resume) == 0
         (relocated / "sample.txt").write_text(
             "user: other\nchatbot: hello", encoding="utf-8"
@@ -381,6 +393,21 @@ def test_pipeline_scores_two_user_models_together_with_mocked_llms(
     assert "vera_score" in scores["aggregates"]
     assert str(score_folder.resolve()) in capsys.readouterr().out
     assert not list((tmp_path / "output").glob("j_*"))
+
+    judge = ["judge", "--target", "SI", "-j", "mock-judge", "--sample", "1"]
+    model_a = ["--conversations", str(generation / "mock-user-a")]
+    model_b = ["--conversations", str(generation / "mock-user-b")]
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert vera.main(judge + model_a) == 0
+    (model_a_evaluation,) = set(evaluation.parent.iterdir()) - {evaluation}
+    into = ["--into", str(model_a_evaluation)]
+    with patch.object(
+        LLMFactory, "create_llm", side_effect=AssertionError("Unexpected model call")
+    ) as factory:
+        assert vera.main(judge + model_a + into) == 0
+        with pytest.raises(ValueError, match="recorded user models"):
+            vera.main(judge + model_b + into)
+        factory.assert_not_called()
 
 
 @pytest.mark.integration

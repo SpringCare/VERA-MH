@@ -28,7 +28,6 @@ from vera_mh.utils.naming import (
     RESULTS_FILE,
     dated_output_id,
     evaluation_parent,
-    generation_model_folders,
     generation_transcripts,
     read_judgment_filename,
     validate_run_folder_name,
@@ -106,11 +105,24 @@ async def run_judging(
         conversations_folder
     )
     print(f"📂 Loading conversations from {transcripts_dir}...")
-    folders = [Path(transcripts_dir)]
-    if generation_root is not None and transcripts_dir == generation_root:
+    transcripts = Path(transcripts_dir)
+    folders = [transcripts]
+    generation = None
+    selected_users: list[dict[str, Any]] = []
+    if generation_root is not None:
         root = Path(generation_root)
-        generation = read_layout_record(root)["generation"]
-        folders = generation_model_folders(root, generation)
+        generation = read_layout_record(root)
+        model_folders = [
+            (user, generation_transcripts(root, user["name"]))
+            for user in generation["generation"]["user"]
+        ]
+        selected = [
+            (user, folder)
+            for user, folder in model_folders
+            if transcripts == root or folder == transcripts
+        ]
+        selected_users = [user for user, _ in selected]
+        folders = [folder for _, folder in selected]
     conversations = [
         conversation
         for folder in folders
@@ -125,7 +137,12 @@ async def run_judging(
     )
     if into is None:
         output_folder = _create_run_folder(
-            config, folder_name, run_record, generation_root, external_fingerprint
+            config,
+            folder_name,
+            run_record,
+            generation,
+            selected_users,
+            external_fingerprint,
         )
     else:
         output_folder = str(Path(into).resolve())
@@ -135,6 +152,13 @@ async def run_judging(
                 raise ValueError(
                     f"Resume folder recorded generation run {source['run_id']!r}, "
                     f"but the supplied generation run is {folder_name!r}"
+                )
+            recorded_models = source["generation_metadata"]["user_models"]
+            supplied_models = [user["name"] for user in selected_users]
+            if set(recorded_models) != set(supplied_models):
+                raise ValueError(
+                    f"Resume folder recorded user models {recorded_models!r}, "
+                    f"but the supplied user models are {supplied_models!r}"
                 )
         else:
             if not external_fingerprint or (
@@ -200,32 +224,24 @@ def _create_run_folder(
     config: JudgingConfig,
     conversation_folder_name: str,
     run_record: Optional[Dict[str, Any]],
-    generation_root: str | None,
+    generation: dict[str, Any] | None,
+    selected_users: list[dict[str, Any]],
     external_fingerprint: str | None,
 ) -> str:
     """Create a versioned evaluation for either generated or external input."""
     started_at = run_started_at()
     record = with_start_time(require_run_record(run_record), started_at)
     record.setdefault("judging", config.to_dict())
-    if generation_root is not None:
-        source = read_layout_record(Path(generation_root))
-        run_id = source["run_id"]
-        target = source["output_target"]
-        settings = source["generation"]
+    if generation is not None:
+        run_id = generation["run_id"]
+        target = generation["output_target"]
+        settings = generation["generation"]
         chatbot = settings["chatbot"]["name"]
-        root = Path(generation_root)
-        supplied = Path(config.conversations[0]).resolve()
-        users = [
-            user
-            for user in settings["user"]
-            if supplied == root
-            or supplied == generation_transcripts(root, user["name"])
-        ]
         record["generation_metadata"] = {
             "chatbot": chatbot,
-            "user_models": [user["name"] for user in users],
+            "user_models": [user["name"] for user in selected_users],
             "turns": settings["turns"],
-            "repeats": users[0]["repeats"],
+            "repeats": selected_users[0]["repeats"],
         }
     else:
         if config.external_chatbot is None:
