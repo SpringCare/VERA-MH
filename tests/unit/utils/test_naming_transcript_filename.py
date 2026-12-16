@@ -1,12 +1,15 @@
 """Unit tests for name-first transcript filenames."""
 
 import dataclasses
+import re
+from datetime import datetime
 
 from vera_mh.utils.judge_results import extract_persona_name_from_filename
 from vera_mh.utils.naming import (
     Judgment,
     TranscriptName,
     check_transcript_name_fits,
+    dated_output_id,
     judgment_filename,
     parse_judgment_filename,
     parse_transcript_filename,
@@ -74,3 +77,12 @@ def test_judgment_filename_round_trip():
         transcript, "host/judge_model:v2", 3
     )
     assert parse_judgment_filename(f"{transcript[:-4]}_gpt-4o_i1.tsv") is None
+
+
+def test_output_id_keeps_seconds_and_distinguishes_runs_in_the_same_second():
+    started = datetime(2026, 10, 15, 19, 41, 25, 123456)
+    first = dated_output_id(started, "config-hash")
+    second = dated_output_id(started.replace(microsecond=123457), "config-hash")
+    assert re.fullmatch(r"20261015-194125_[0-9a-f]{12}", first)
+    assert re.fullmatch(r"20261015-194125_[0-9a-f]{12}", second)
+    assert first != second

@@ -354,7 +354,7 @@ class TestWorkerPoolEvaluation:
         )
 
         assert len(results) == 1
-        assert results[0]["run_id"] == "run_20240101_120000"
+        assert results[0]["run_id"] == Path(output_folder).name
 
 
 @pytest.mark.integration
@@ -892,7 +892,7 @@ class TestEvaluationResultFormat:
         # Filename should be stored without path
         assert results[0]["filename"] == filename
         # run_id is the run the evaluation folder is named after
-        assert results[0]["run_id"] == "run_test_20240101"
+        assert results[0]["run_id"] == Path(output_folder).name
 
 
 @pytest.mark.integration

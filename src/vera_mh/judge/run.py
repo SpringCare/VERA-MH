@@ -120,8 +120,11 @@ async def run_judging(
         output_folder = into
         if generation_root is not None:
             source = read_layout_record(Path(output_folder))
-            if source.get("source_generation") != generation_root:
-                raise ValueError("Resume folder belongs to a different generation run")
+            if "generation_metadata" not in source or source["run_id"] != folder_name:
+                raise ValueError(
+                    f"Resume folder recorded generation run {source['run_id']!r}, "
+                    f"but the supplied generation run is {folder_name!r}"
+                )
         else:
             os.makedirs(output_folder, exist_ok=True)
         for tsv in Path(output_folder).glob("*.tsv"):
@@ -187,12 +190,19 @@ def _create_run_folder(
         source = read_layout_record(Path(generation_root))
         run_id = source["run_id"]
         target = source["output_target"]
-        chatbot = source["generation"]["chatbot"]["name"]
+        settings = source["generation"]
+        chatbot = settings["chatbot"]["name"]
+        (user,) = settings["user"]
         record.update(
             output_layout_version=OUTPUT_LAYOUT_VERSION,
             output_target=target,
             run_id=run_id,
-            source_generation=generation_root,
+            generation_metadata={
+                "chatbot": chatbot,
+                "user_models": [user["name"]],
+                "turns": settings["turns"],
+                "repeats": user["repeats"],
+            },
         )
         evaluation_id = dated_output_id(started_at, record_hash(record))
         record["evaluation_id"] = evaluation_id
@@ -212,7 +222,13 @@ def _create_run_folder(
     new_folder = build_evaluation_run_folder_path(
         output_root, judge_info, timestamp, conversation_folder_name or "conversations"
     )
-    return str(create_run_root(output_root, Path(new_folder).name, record))
+    evaluation_id = Path(new_folder).name
+    record.update(
+        output_layout_version=OUTPUT_LAYOUT_VERSION,
+        run_id=conversation_folder_name,
+        evaluation_id=evaluation_id,
+    )
+    return str(create_run_root(output_root, evaluation_id, record))
 
 
 def _print_summary(outcomes: List[Outcome], output_folder: str) -> None:
