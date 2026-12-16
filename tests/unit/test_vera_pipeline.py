@@ -9,10 +9,13 @@ from pathlib import Path
 import pytest
 
 from vera_mh import cli as vera
+from vera_mh.generate import GenerationIncomplete
+from vera_mh.generate import run as generation_domain
 from vera_mh.llm_clients.config import Config
 from vera_mh.utils.config_schema import JudgingConfig
 from vera_mh.vera_cli import config as cli_config
 from vera_mh.vera_cli import pipeline
+from vera_mh.workers.job import Outcome, Status
 
 
 @pytest.fixture(autouse=True)
@@ -296,8 +299,9 @@ def test_pipeline_scores_one_evaluation_for_the_shared_generation(
 ) -> None:
     calls = []
 
-    async def fake_generate(run_configs):
+    async def fake_generate(run_configs, *, require_complete):
         assert len(run_configs[0].generation.user) == len(users)
+        assert require_complete  # an incomplete run must not reach the judge
         return ["shared_run"]
 
     async def fake_judge_and_score(run, run_folder):
@@ -311,6 +315,48 @@ def test_pipeline_scores_one_evaluation_for_the_shared_generation(
     )
     asyncio.run(pipeline._execute(pipeline.resolve_configs(args)))
     assert calls == ["shared_run"]
+
+
+@pytest.mark.parametrize("require_complete", [False, True])
+def test_failed_conversations_stop_only_a_run_that_must_be_complete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, require_complete: bool
+) -> None:
+    async def one_failed(run_config):
+        return [
+            Outcome(job=None, status=Status.FINISHED),
+            Outcome(job=None, status=Status.FAILED),
+        ]
+
+    monkeypatch.setattr(generation_domain, "run_generation_for_user_model", one_failed)
+    monkeypatch.setattr(
+        generation_domain, "_create_run_folder", lambda *_: str(tmp_path)
+    )
+    (resolved,) = pipeline.resolve_configs(vera.build_parser().parse_args(_cli()))
+    generate = generation_domain.run_generation(
+        resolved.generation.generation,
+        max_personas=None,
+        require_complete=require_complete,
+    )
+
+    if not require_complete:
+        assert asyncio.run(generate) == [str(tmp_path)]
+        return
+    with pytest.raises(GenerationIncomplete, match="gpt-5.2: 1 of 2 failed"):
+        asyncio.run(generate)
+
+
+def test_pipeline_exits_with_the_resume_command_when_generation_is_incomplete(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def incomplete(run_configs, *, require_complete):
+        raise GenerationIncomplete("out/run", {"gpt-5.2": "1 of 2 failed"})
+
+    monkeypatch.setattr(pipeline.generate_command, "_execute", incomplete)
+
+    assert vera.main(_cli()) == 1
+    error = capsys.readouterr().err
+    assert "gpt-5.2: 1 of 2 failed" in error
+    assert "--config out/run/config.json --into out/run" in error
 
 
 def test_config_without_behavior_fields_gets_the_cli_defaults(

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from typing import Optional
 
+from vera_mh.generate import GenerationIncomplete
 from vera_mh.vera_cli.config import ConfigError
 from vera_mh.vera_cli.generate import register as register_generate
 from vera_mh.vera_cli.judge import register as register_judge
@@ -38,6 +40,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         # Present expected input/configuration failures as standard CLI errors.
         parser.error(str(error))
         return 2  # pragma: no cover
+    except GenerationIncomplete as error:
+        # Not a usage error: the run exists and can be finished with --into.
+        print(f"vera: error: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

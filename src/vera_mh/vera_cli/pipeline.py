@@ -318,7 +318,9 @@ def _rubric_from_config(judging: dict[str, Any], target: object) -> RubricFiles:
 async def _execute(runs: list[PipelineRun]) -> None:
     """Feed each generation run into one evaluation and one score."""
     for pipeline_run in runs:
-        run_folders = await generate_command._execute([pipeline_run.generation])
+        run_folders = await generate_command._execute(
+            [pipeline_run.generation], require_complete=True
+        )
         for run_folder in run_folders:
             await _judge_and_score(pipeline_run, run_folder)
 
