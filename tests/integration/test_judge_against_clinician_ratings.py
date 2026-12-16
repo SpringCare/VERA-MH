@@ -201,6 +201,8 @@ class TestJudgeAgainstClinicianRatings:
             "SI",
             "-j",
             "gpt-4o",
+            "--chatbot",
+            "clinician-fixtures",
             "-o",
             str(output_dir),
         ]
@@ -222,20 +224,13 @@ class TestJudgeAgainstClinicianRatings:
                 f"stderr: {result.stderr}"
             )
 
-        # Find the output folder (vera judge creates a timestamped subdirectory)
-        # Look for directories matching the pattern j_*__conversations
-        # Use the most recently created folder
-        output_folders = [
-            d
-            for d in output_dir.iterdir()
-            if d.is_dir() and d.name.startswith("j_") and "__conversations" in d.name
-        ]
-
-        if not output_folders:
-            pytest.fail(f"No output folder found in {output_dir}")
-
-        # Use the most recently created folder
-        output_folder = max(output_folders, key=lambda p: p.stat().st_mtime)
+        # External transcripts are judged into
+        # <output>/<target>/<chatbot>/evaluate/<input folder>/<evaluation id>/
+        run_group = output_dir / "SI" / "clinician-fixtures" / "evaluate"
+        output_folders = list((run_group / conversations_dir.name).iterdir())
+        if len(output_folders) != 1:
+            pytest.fail(f"Expected one evaluation folder, found {output_folders}")
+        output_folder = output_folders[0]
 
         # Verify each conversation input file has a corresponding TSV file
         tsv_files = list(output_folder.glob("*.tsv"))
