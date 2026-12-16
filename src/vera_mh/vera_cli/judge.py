@@ -446,6 +446,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     add_common_flags(
         parser,
         handler=run,
-        sample_help="Debug-only cap on conversations judged",
+        sample_help=(
+            "Debug-only cap on conversations judged per user model for generated "
+            "runs, or across the input folder for external transcripts"
+        ),
         into_group=destination,
     )

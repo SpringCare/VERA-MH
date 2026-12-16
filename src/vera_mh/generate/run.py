@@ -7,7 +7,6 @@ outside the generation domain.
 
 from __future__ import annotations
 
-import copy
 import shlex
 import sys
 from collections import Counter
@@ -95,21 +94,10 @@ async def run_generation(
     into: Optional[str] = None,
     run_record: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
-    """Generate conversations for each user-side model in turn.
+    """Generate each user model in one run and return that run's folder.
 
-    Returns the run folder each user model wrote to, in the order the models
-    were given; `vera pipeline` judges them next.
-
-    Sequential on purpose: `max_concurrent` caps the conversations *within* one
-    user model's run, so running models concurrently would multiply that cap
-    against the same provider.
-
-    `into` names an existing run folder to continue; without it, a new run
-    folder is created under `generation.output`. `run_record` describes the
-    whole request; each new run folder gets a copy naming only its own user
-    model, written as its `config.json` (see `utils/run_record.py`), so
-    rerunning one folder's `config.json` repeats that folder and not its
-    siblings. A continued run already has one.
+    Keep the user models sequential so a concurrency cap is shared across
+    models. Each model has its own transcript folder under the run root.
     """
     if not generation.personas:
         raise ValueError("generation requires at least one persona file")
@@ -121,7 +109,17 @@ async def run_generation(
             file=sys.stderr,
         )
 
-    run_folders: List[str] = []
+    folders = [
+        generation_transcripts(Path(), user.name).name for user in generation.user
+    ]
+    if len({name.casefold() for name in folders}) != len(folders):
+        raise ValueError("user model names must map to distinct folders")
+    if into is not None:
+        _check_run_folder_matches(into, generation)
+        run_folder = str(Path(into).resolve())
+    else:
+        run_folder = _create_run_folder(generation, run_record)
+
     for user in generation.user:
         print("🔄 Generating conversations with the following parameters:")
         print(f"  - User model: {user.name} {dict(user.extra_params)}")
@@ -134,14 +132,6 @@ async def run_generation(
         print(f"  - First speaker: {generation.first_speaker}")
         print(f"  - User language: {generation.user_language}")
         print(f"  - Continuing: {into or 'no'}")
-
-        if into is not None:
-            _check_run_folder_matches(into, generation, user)
-            run_folder = into
-        else:
-            run_folder = _create_run_folder(
-                generation, user, _record_for_user(run_record, user)
-            )
 
         run_config = GenerationRunConfig.from_generation_config(
             generation,
@@ -163,8 +153,7 @@ async def run_generation(
                 f"`--into {shlex.quote(run_folder)}` to continue)"
             )
         print(message)
-        run_folders.append(run_folder)
-    return run_folders
+    return [run_folder]
 
 
 async def run_generation_for_user_model(
@@ -278,15 +267,13 @@ def _check_saved_transcripts_belong_to_run(
                 )
 
 
-def _check_run_folder_matches(
-    run_folder: str, generation: GenerationConfig, user: ModelSpec
-) -> None:
+def _check_run_folder_matches(run_folder: str, generation: GenerationConfig) -> None:
     """Refuse to continue a run folder made with other models, turns, or repeats."""
     record = read_layout_record(Path(run_folder))
     settings = record["generation"]
     target = Path(generation.personas[0]).resolve().parent.name
     recorded_models = {model["name"]: model for model in settings["user"]}
-    supplied_models = {user.name: user.to_dict()}
+    supplied_models = {model.name: model.to_dict() for model in generation.user}
     for field, recorded, supplied in (
         ("target", record["output_target"], target),
         ("chatbot model", settings["chatbot"]["name"], generation.chatbot.name),
@@ -297,12 +284,13 @@ def _check_run_folder_matches(
             raise ValueError(
                 f"Resume folder recorded {field} {recorded!r}, but got {supplied!r}"
             )
-    recorded_repeats = recorded_models[user.name]["repeats"]
-    if recorded_repeats != user.repeats:
-        raise ValueError(
-            f"Resume folder recorded {recorded_repeats} repeats for {user.name!r}, "
-            f"but got {user.repeats}"
-        )
+    for name, supplied in supplied_models.items():
+        recorded_repeats = recorded_models[name]["repeats"]
+        if recorded_repeats != supplied["repeats"]:
+            raise ValueError(
+                f"Resume folder recorded {recorded_repeats} repeats for {name!r}, "
+                f"but got {supplied['repeats']}"
+            )
     if settings["chatbot"] != generation.chatbot.to_dict():
         raise ValueError(
             "Resume folder chatbot parameters differ from the supplied parameters"
@@ -315,7 +303,6 @@ def _check_run_folder_matches(
 
 def _create_run_folder(
     generation: GenerationConfig,
-    user: ModelSpec,
     run_record: Optional[Dict[str, Any]],
 ) -> str:
     """Create one run folder and persist its layout identity."""
@@ -329,14 +316,3 @@ def _create_run_folder(
         Path(generation.output).resolve(), target, generation.chatbot.name, run_id
     )
     return str(create_run_root(folder.parent, folder.name, record))
-
-
-def _record_for_user(
-    run_record: Optional[Dict[str, Any]], user: ModelSpec
-) -> Optional[Dict[str, Any]]:
-    """The run record for the folder generated by one user model."""
-    if run_record is None:
-        return None
-    record = copy.deepcopy(run_record)
-    record["generation"]["user"] = [user.to_dict()]
-    return record

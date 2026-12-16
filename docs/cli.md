@@ -50,7 +50,7 @@ A few **invocation controls** describe how to run, not what the run is, so they 
 
 | Flag | Meaning |
 |------|---------|
-| `--sample N` | Debug cap: load only N personas per file (`generate`, `pipeline`) or judge only N conversations (`judge`) |
+| `--sample N` | Debug cap. `generate` and `pipeline` load up to N personas per file. `judge` judges up to N conversations per user model in a generated run, or up to N total for external transcripts. |
 | `-d`, `--debug` | Debug logging |
 | `--print` | Print the fully resolved invocation (as a `VERA_RUN_CONFIG=...` command) and exit without running anything |
 | `--into <folder>` | Continue an existing run (`generate`, `judge`); see [below](#continuing-an-interrupted-run---into) |
@@ -286,7 +286,10 @@ output/<target>/<chatbot>/
   score/<run-id>/<evaluation-id>/    # score JSON and charts
 ```
 
-Pass the generation run folder or its user-model subfolder to `vera judge --conversations`.
+A generation run contains one transcript folder per configured user model. Pass the
+generation root to `vera judge --conversations` to judge every model together, or pass
+one user-model folder to judge only that model. Generated results identify the user
+model on each row.
 Each new evaluation gets a separate evaluation ID. `vera generate --into` takes the generation
 run folder and requires layout version 1. For external transcript folders, pass `vera judge --chatbot <model>`. The target comes from
 the rubric folder and the run folder defaults to the input directory's basename. Set

@@ -1,15 +1,15 @@
 """End-to-end runs of ``vera pipeline``: one mocked, one live.
 
 `tests/unit/test_vera_pipeline.py` covers resolution and stage wiring with the
-stages mocked. The tests here run every stage (generate, judge, score, and pool
-when there are several user models) for real on one persona and 4 turns:
+stages mocked. These tests run generation, judging, and scoring on one
+persona and four turns:
 
 - The mocked test swaps every LLM for `MockLLM` at the factory, so it needs no
   network or keys and runs with the rest of the integration suite.
 - The live test lets all three stages call real providers. It is kept as small
   as it can be while still exercising the parts a mock cannot: two user-side
-  models from different providers (so two generation runs, two evaluations,
-  and the pooled headline score) and two judges (so `results.csv` carries
+  models from different providers (sharing one run and evaluation, with a
+  combined score and per-model breakdown) and two judges (so `results.csv` carries
   both). Run it with
   ``uv run pytest -m live tests/integration/test_vera_pipeline_e2e.py``.
 """
@@ -67,27 +67,6 @@ def _config(
         },
         "scoring": {"personas": None, "skip_risk_analysis": True},
     }
-
-
-def _reported_folders(stdout: str) -> list[Path]:
-    """The evaluation folders listed after the pipeline's "evaluations written" line."""
-    lines = stdout.splitlines()
-    start = next(
-        index for index, line in enumerate(lines) if "evaluations written" in line
-    )
-    folders = []
-    for line in lines[start + 1 :]:
-        if not line.startswith("  "):
-            break
-        folders.append(Path(line.strip()))
-    return folders
-
-
-def _pooled_folder(stdout: str) -> Path:
-    """The pooled folder named on the pipeline's headline-score line."""
-    marker = "Headline (pooled) score: "
-    (line,) = [line for line in stdout.splitlines() if line.startswith(marker)]
-    return Path(line[len(marker) :])
 
 
 class _FirstOptionJudge(MockLLM):
@@ -372,10 +351,10 @@ def test_external_resume_checks_transcripts_after_a_move(
 
 @pytest.mark.integration
 @pytest.mark.timeout(60)
-def test_pipeline_pools_two_user_models_with_mocked_llms(
+def test_pipeline_scores_two_user_models_together_with_mocked_llms(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
-    """Two user models: two evaluations, then one pooled folder beside the runs."""
+    """Two user models share one generation and one evaluation."""
     monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
 
     config = tmp_path / "pipeline.json"
@@ -395,19 +374,39 @@ def test_pipeline_pools_two_user_models_with_mocked_llms(
         exit_code = vera.main(["pipeline", "--config", str(config), "--sample", "1"])
     assert exit_code == 0
 
-    stdout = capsys.readouterr().out
-    evaluations = _reported_folders(stdout)
-    assert len(evaluations) == 2, "one evaluation per user-side model"
-
-    pooled = _pooled_folder(stdout)
-    assert pooled.parent.resolve() == (tmp_path / "output").resolve()
-    for name in ("results.csv", "pool_metadata.json", "scores/scores.json"):
-        assert (pooled / name).is_file(), name
-    metadata = json.loads((pooled / "pool_metadata.json").read_text())
-    assert len(metadata["source_evaluation_directories"]) == 2
-    scores = json.loads((pooled / "scores" / "scores.json").read_text())
-    assert scores["judge_model"] == "pooled"
+    chatbot = tmp_path / "output" / "SI" / "mock-bot"
+    (generation,) = (chatbot / "generate").iterdir()
+    (evaluation,) = (chatbot / "evaluate" / generation.name).iterdir()
+    assert {path.name for path in generation.iterdir() if path.is_dir()} == {
+        "mock-user-a",
+        "mock-user-b",
+    }
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as f:
+        assert {row["user_model"] for row in csv.DictReader(f)} == {
+            "mock-user-a",
+            "mock-user-b",
+        }
+    score_folder = chatbot / "score" / generation.name / evaluation.name
+    scores = json.loads((score_folder / "scores.json").read_text())
+    assert scores["summary"]["total_conversations"] == 2
     assert "vera_score" in scores["aggregates"]
+    assert str(score_folder.resolve()) in capsys.readouterr().out
+    assert not list((tmp_path / "output").glob("j_*"))
+
+    judge = ["judge", "--target", "SI", "-j", "mock-judge", "--sample", "1"]
+    model_a = ["--conversations", str(generation / "mock-user-a")]
+    model_b = ["--conversations", str(generation / "mock-user-b")]
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert vera.main(judge + model_a) == 0
+    (model_a_evaluation,) = set(evaluation.parent.iterdir()) - {evaluation}
+    into = ["--into", str(model_a_evaluation)]
+    with patch.object(
+        LLMFactory, "create_llm", side_effect=AssertionError("Unexpected model call")
+    ) as factory:
+        assert vera.main(judge + model_a + into) == 0
+        with pytest.raises(ValueError, match="recorded user models"):
+            vera.main(judge + model_b + into)
+        factory.assert_not_called()
 
 
 @pytest.mark.integration
@@ -445,32 +444,15 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
     assert exit_code == 0
 
     stdout = capsys.readouterr().out
-    evaluations = _reported_folders(stdout)
-    assert len(evaluations) == 2, "one evaluation per user-side model"
-
-    for evaluation in evaluations:
-        # <run>/evaluations/<j_*>: everything stays under the run it judged.
-        run_folder = evaluation.parents[2] / "generate" / evaluation.parent.name
-        # Resolved: on macOS the temp dir is reached through /private.
-        assert run_folder.resolve().is_relative_to(tmp_path.resolve())
-        transcripts = list(run_folder.glob("*/*.txt"))
-        assert len(transcripts) == 1, f"expected one transcript in {run_folder}"
-
-        with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
-            judges = {row["judge_model"] for row in csv.DictReader(f)}
-        assert judges == set(JUDGE_MODELS)
-
-        scores = json.loads(
-            (
-                evaluation.parents[2]
-                / "score"
-                / evaluation.parent.name
-                / evaluation.name
-                / "scores.json"
-            ).read_text()
-        )
-        assert "vera_score" in scores["aggregates"]
-
-    # The headline number: both evaluations pooled into one folder.
-    pooled = _pooled_folder(stdout)
-    assert (pooled / "scores" / "scores.json").is_file()
+    chatbot = tmp_path / "output" / "SI" / CHATBOT_MODEL
+    (run_folder,) = (chatbot / "generate").iterdir()
+    (evaluation,) = (chatbot / "evaluate" / run_folder.name).iterdir()
+    assert len(list(run_folder.glob("*/*.txt"))) == len(USER_MODELS)
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert {row["judge_model"] for row in rows} == set(JUDGE_MODELS)
+    assert {row["user_model"] for row in rows} == set(USER_MODELS)
+    scores = chatbot / "score" / run_folder.name / evaluation.name
+    report = json.loads((scores / "scores.json").read_text())
+    assert "vera_score" in report["aggregates"]
+    assert str(scores.resolve()) in stdout

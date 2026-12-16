@@ -50,6 +50,10 @@ def generation_output_base(run: Path) -> Path:
     return run.parents[3]
 
 
+def generation_model_folders(run: Path, generation: dict[str, Any]) -> list[Path]:
+    return [generation_transcripts(run, user["name"]) for user in generation["user"]]
+
+
 def generation_transcripts(run: Path, user_model: str) -> Path:
     return run / _folder_component(user_model)
 

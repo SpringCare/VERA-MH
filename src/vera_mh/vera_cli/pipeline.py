@@ -1,20 +1,9 @@
-"""The ``vera pipeline`` command: generate, judge, score, then pool.
+"""The ``vera pipeline`` command: generate, judge, and score.
 
-A **shim**, deliberately. It owns no generation, judging, scoring, or pooling
-logic and no defaults of its own: it resolves input with the same helpers the
-single-stage commands use, then calls `vera_cli.generate._execute`,
-`judge.run.run_judging`, `score.run_scoring`, and `score.run_pooling` in order,
-passing each stage's output to the next.
-
-A run with more than one `-u` model produces one evaluation per user model,
-and the headline number is the pooled score across them, so the pipeline ends
-by pooling those evaluations (with one user model there is nothing to pool).
-This does not contradict "judge never auto-scores" in `docs/architecture.md`:
-that rule keeps `vera judge` non-scoring, while `pipeline` exists to run every
-stage. `vera pool` remains its own command for pooling evaluations judged
-separately. Until the Traceability phase (`docs/roadmap.md`) builds the
-target-rooted layout, the pooled folder is written under the generation
-output folder, where `vera pool` writes by default.
+The CLI resolves input with the same helpers as the standalone commands, then
+passes the generation run to judging and the evaluation results to scoring.
+All user models share the same generation, evaluation, and score. Use
+`vera pool` to combine evaluations from separate runs.
 
 That chaining is the entire reason the command exists. Running the three
 commands by hand works, but the caller has to copy the generation run folder
@@ -65,11 +54,10 @@ from pathlib import Path
 from typing import Any
 
 from vera_mh.judge import run_judging
-from vera_mh.score import run_pooling, run_scoring
+from vera_mh.score import run_scoring
 from vera_mh.utils.config_schema import (
     InvocationConfig,
     JudgingSpec,
-    PoolingConfig,
     RubricFiles,
     RunConfig,
     ScoringSpec,
@@ -328,50 +316,11 @@ def _rubric_from_config(judging: dict[str, Any], target: object) -> RubricFiles:
 
 
 async def _execute(runs: list[PipelineRun]) -> None:
-    """Run each pipeline's three stages in order, feeding each into the next.
-
-    Sequential for the same reason `generate._execute` is: concurrency caps
-    apply within a stage, so overlapping stages would silently multiply a
-    caller's cap against the same provider.
-
-    A run with more than one `-u` model produces one generation run, one
-    evaluation and one score *per user model*, and the per-model scores are not
-    the headline number — the pooled score across them is. So it ends by
-    pooling them, per `PipelineRun` and so never across targets, whose rubrics
-    differ. The evaluation folders are printed before pooling, so they are known
-    even if pooling fails; a failure propagates like any other stage's.
-    """
+    """Feed each generation run into one evaluation and one score."""
     for pipeline_run in runs:
         run_folders = await generate_command._execute([pipeline_run.generation])
-        evaluations = [
+        for run_folder in run_folders:
             await _judge_and_score(pipeline_run, run_folder)
-            for run_folder in run_folders
-        ]
-        if len(evaluations) > 1:
-            print(f"\n{len(evaluations)} evaluations written:")
-            for evaluation in evaluations:
-                print(f"  {evaluation}")
-            generation = pipeline_run.generation.generation
-            assert generation is not None  # generate.resolve_configs always sets it
-            pooling = PoolingConfig(
-                evaluations=evaluations,
-                output=generation.output,
-                personas=pipeline_run.scoring.personas,
-                skip_risk_analysis=pipeline_run.scoring.skip_risk_analysis,
-            )
-            pooled = run_pooling(
-                evaluations=list(pooling.evaluations),
-                output_parent=pooling.output,
-                personas_tsv=pooling.personas,
-                skip_risk_analysis=pooling.skip_risk_analysis,
-                run_record=build_run_record(
-                    RunConfig(
-                        invocation=pipeline_run.generation.invocation,
-                        pooling=pooling,
-                    )
-                ),
-            )
-            print(f"\nHeadline (pooled) score: {pooled}")
 
 
 def _persona_annotation(generation_run: RunConfig) -> tuple[list[str], list[str]]:

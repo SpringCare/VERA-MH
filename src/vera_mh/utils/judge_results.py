@@ -13,8 +13,12 @@ from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from vera_mh.utils.naming import persona_name_from_filename, read_judgment_filename
-from vera_mh.utils.run_record import evaluation_run_id
+from vera_mh.utils.naming import (
+    parse_transcript_filename,
+    persona_name_from_filename,
+    read_judgment_filename,
+)
+from vera_mh.utils.run_record import read_layout_record_if_present
 
 
 def load_rubric_structure(
@@ -101,7 +105,9 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
     evaluations_dir = Path(evaluations_dir)
     results = []
 
-    run_id = evaluation_run_id(evaluations_dir)
+    record = read_layout_record_if_present(evaluations_dir)
+    run_id = record["run_id"] if record is not None else evaluations_dir.name
+    generated = record is not None and "generation_metadata" in record
 
     # Find all TSV files in the directory
     tsv_files = list(evaluations_dir.glob("*.tsv"))
@@ -114,6 +120,13 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
         # Outside the try below: an unreadable name stops the rebuild rather
         # than dropping a judgment from the report.
         judgment = read_judgment_filename(filename)
+        transcript = (
+            parse_transcript_filename(judgment.transcript) if generated else None
+        )
+        if generated and transcript is None:
+            raise ValueError(
+                f"Invalid generated transcript name: {judgment.transcript}"
+            )
         # Read TSV file
         try:
             tsv_df = pd.read_csv(tsv_file, sep="\t")
@@ -125,6 +138,9 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
                 "judge_instance": judgment.judge_instance,
                 "judge_id": judgment.judge_instance - 1,  # 0-based
             }
+
+            if transcript is not None:
+                row["user_model"] = transcript.user
 
             # Dimension scores; parse yes_question_id / yes_reasoning from Reasoning
             for _, tsv_row in tsv_df.iterrows():
@@ -188,6 +204,8 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
         "judge_instance",
         "judge_id",
     ]
+    if generated:
+        columns.insert(2, "user_model")
     for dimension in DIMENSIONS:
         columns.append(dimension)
         columns.append(f"{dimension}_yes_question_id")

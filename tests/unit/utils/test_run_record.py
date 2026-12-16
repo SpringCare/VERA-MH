@@ -144,8 +144,8 @@ def test_a_missing_input_stops_a_rerun(tmp_path: Path) -> None:
         check_record_inputs(record)
 
 
-def test_each_user_model_folder_records_only_its_own_model(tmp_path: Path) -> None:
-    """Rerunning one folder's record repeats that folder, not its siblings."""
+def test_shared_run_records_every_user_model(tmp_path: Path) -> None:
+    """The shared run record describes all of its user-model folders."""
     with (
         patch.object(
             generation_domain.JobLoop, "run", new_callable=AsyncMock, return_value=[]
@@ -161,11 +161,11 @@ def test_each_user_model_folder_records_only_its_own_model(tmp_path: Path) -> No
         json.loads((root / RECORD_FILE).read_text(encoding="utf-8"))
         for root in sorted((tmp_path / "SI" / "gpt-5" / "generate").iterdir())
     ]
-    assert sorted(record["generation"]["user"][0]["name"] for record in records) == [
+    (record,) = records
+    assert [model["name"] for model in record["generation"]["user"]] == [
         "claude-sonnet-5",
         "gpt-4o",
     ]
-    assert all(len(record["generation"]["user"]) == 1 for record in records)
 
 
 def test_continuing_a_run_writes_no_new_record(tmp_path: Path) -> None:

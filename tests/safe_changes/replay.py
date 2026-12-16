@@ -315,6 +315,7 @@ def outputs(run_folder: Path) -> dict[str, str]:
     for row in rows:
         row["filename"] = recorded_name(row["filename"])
         row.pop("run_id")
+        row.pop("user_model", None)
     rows.sort(key=lambda row: (row["filename"], row["judge_instance"]))
     table = io.StringIO()
     writer = csv.DictWriter(table, fieldnames=list(rows[0]), lineterminator="\n")

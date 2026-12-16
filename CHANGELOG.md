@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **One run for all user models**—A generation writes every configured user model under a single run ID. Judging the generation root covers every model and records `user_model` on its results rows. Resuming an evaluation requires the same user model selection.
+
 - **External transcript destinations**—`vera judge` takes `--chatbot` for external transcripts and defaults the evaluation grouping folder to the input directory name. Use `--run-folder` to choose another name. Each evaluation still gets a distinct ID. Resume checks the transcript names and contents, so an unchanged external input can be moved.
 
 - **Stage-first score outputs**—Scoring a versioned evaluation writes JSON and charts to `score/<run-id>/<evaluation-id>/`. The pipeline prints absolute generation, evaluation, and score paths.
