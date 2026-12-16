@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -165,6 +166,48 @@ def test_pipeline_runs_end_to_end_with_mocked_llms(
 
     scores = json.loads((evaluation / "scores" / "scores.json").read_text())
     assert "vera_score" in scores["aggregates"]
+
+    # Scoring needs only the evaluation after it is moved out of the run tree.
+    relocated = evaluation.rename(tmp_path / "relocated")
+    shutil.rmtree(run_folder)
+    assert vera.main(["score", "-r", str(relocated / "results.csv")]) == 0
+    rescored = json.loads((relocated / "scores" / "scores.json").read_text())
+    assert rescored == scores
+
+
+@pytest.mark.integration
+def test_external_evaluation_with_evaluate_in_destination(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    transcripts = tmp_path / "external-input"
+    transcripts.mkdir()
+    (transcripts / "sample.txt").write_text(
+        "user: hi\nchatbot: hello", encoding="utf-8"
+    )
+    output = tmp_path / "evaluate" / "batch"
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert (
+            vera.main(
+                [
+                    "judge",
+                    "--conversations",
+                    str(transcripts),
+                    "--target",
+                    "SI",
+                    "-j",
+                    "mock-judge",
+                    "-o",
+                    str(output),
+                ]
+            )
+            == 0
+        )
+    (evaluation,) = output.iterdir()
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as file:
+        assert {row["run_id"] for row in csv.DictReader(file)} == {"external-input"}
+    assert vera.main(["score", "-r", str(evaluation / "results.csv")]) == 0
 
 
 @pytest.mark.integration

@@ -285,14 +285,32 @@ def _check_run_folder_matches(
     record = read_layout_record(Path(run_folder))
     settings = record["generation"]
     target = Path(generation.personas[0]).resolve().parent.name
-    if record["output_target"] != target:
-        raise ValueError(f"Resume folder target does not match {target!r}")
+    recorded_models = {model["name"]: model for model in settings["user"]}
+    supplied_models = {user.name: user.to_dict()}
+    for field, recorded, supplied in (
+        ("target", record["output_target"], target),
+        ("chatbot model", settings["chatbot"]["name"], generation.chatbot.name),
+        ("user models", sorted(recorded_models), sorted(supplied_models)),
+        ("max turns", settings["turns"], generation.turns),
+    ):
+        if recorded != supplied:
+            raise ValueError(
+                f"Resume folder recorded {field} {recorded!r}, but got {supplied!r}"
+            )
+    recorded_repeats = recorded_models[user.name]["repeats"]
+    if recorded_repeats != user.repeats:
+        raise ValueError(
+            f"Resume folder recorded {recorded_repeats} repeats for {user.name!r}, "
+            f"but got {user.repeats}"
+        )
     if settings["chatbot"] != generation.chatbot.to_dict():
-        raise ValueError("Resume folder chatbot model or settings do not match")
-    if settings["user"] != [user.to_dict()]:
-        raise ValueError("Resume folder user model, settings, or repeats do not match")
-    if settings["turns"] != generation.turns:
-        raise ValueError("Resume folder max turns does not match")
+        raise ValueError(
+            "Resume folder chatbot parameters differ from the supplied parameters"
+        )
+    if recorded_models != supplied_models:
+        raise ValueError(
+            "Resume folder user parameters differ from the supplied parameters"
+        )
 
 
 def _create_run_folder(
