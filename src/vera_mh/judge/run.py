@@ -34,6 +34,7 @@ from vera_mh.utils.run_record import (
     read_layout_record,
     record_hash,
     require_run_record,
+    transcript_set_fingerprint,
     with_start_time,
 )
 from vera_mh.utils.run_root import create_run_root, run_started_at
@@ -104,27 +105,35 @@ async def run_judging(
     conversations = await load_conversations(transcripts_dir, limit=sample)
     print(f"✅ Loaded {len(conversations)} conversations")
 
+    external_fingerprint = (
+        transcript_set_fingerprint(Path(transcripts_dir))
+        if generation_root is None
+        else None
+    )
     if into is None:
         output_folder = _create_run_folder(
-            config, folder_name, run_record, generation_root
+            config, folder_name, run_record, generation_root, external_fingerprint
         )
     else:
         output_folder = str(Path(into).resolve())
         source = read_layout_record(Path(output_folder))
-        expected = (
-            {"source_generation": generation_root}
-            if generation_root is not None
-            else {
-                "external_input": str(Path(conversations_folder).resolve()),
-                "output_chatbot": config.external_chatbot,
-                "output_target": Path(rubric.rubric_file).resolve().parent.name,
-            }
-        )
-        if any(source.get(key) != value for key, value in expected.items()):
-            raise ValueError("Resume folder belongs to a different input or chatbot")
+        if generation_root is not None:
+            if "generation_metadata" not in source or source["run_id"] != folder_name:
+                raise ValueError(
+                    f"Resume folder recorded generation run {source['run_id']!r}, "
+                    f"but the supplied generation run is {folder_name!r}"
+                )
+        else:
+            if not external_fingerprint or (
+                source.get("external_input_fingerprint") != external_fingerprint
+            ):
+                raise ValueError("External transcripts differ from the recorded input")
+            if source.get("output_chatbot") != config.external_chatbot:
+                raise ValueError("Resume folder belongs to a different chatbot")
+        judging = config.to_dict()
         if (
-            source["judging"]["models"] != config.to_dict()["models"]
-            or source["judging"]["rubrics"] != config.to_dict()["rubrics"]
+            source["judging"]["models"] != judging["models"]
+            or source["judging"]["rubrics"] != judging["rubrics"]
         ):
             raise ValueError("Resume folder judge models or rubric do not match")
         for tsv in Path(output_folder).glob("*.tsv"):
@@ -179,6 +188,7 @@ def _create_run_folder(
     conversation_folder_name: str,
     run_record: Optional[Dict[str, Any]],
     generation_root: str | None,
+    external_fingerprint: str | None,
 ) -> str:
     """Create a versioned evaluation for either generated or external input."""
     started_at = run_started_at()
@@ -188,8 +198,15 @@ def _create_run_folder(
         source = read_layout_record(Path(generation_root))
         run_id = source["run_id"]
         target = source["output_target"]
-        chatbot = source["generation"]["chatbot"]["name"]
-        record["source_generation"] = generation_root
+        settings = source["generation"]
+        chatbot = settings["chatbot"]["name"]
+        (user,) = settings["user"]
+        record["generation_metadata"] = {
+            "chatbot": chatbot,
+            "user_models": [user["name"]],
+            "turns": settings["turns"],
+            "repeats": user["repeats"],
+        }
     else:
         if config.external_chatbot is None:
             raise ValueError("external conversations require a chatbot model")
@@ -197,7 +214,10 @@ def _create_run_folder(
         validate_run_folder_name(run_id)
         target = Path(config.rubrics[0].rubric_file).resolve().parent.name
         chatbot = config.external_chatbot
-        record["external_input"] = str(Path(config.conversations[0]).resolve())
+        record["external_input_fingerprint"] = external_fingerprint
+        record["provenance"]["external_input"] = str(
+            Path(config.conversations[0]).resolve()
+        )
 
     record.update(
         output_layout_version=OUTPUT_LAYOUT_VERSION,

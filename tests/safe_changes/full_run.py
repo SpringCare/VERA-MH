@@ -662,7 +662,7 @@ def _recorded_layout(output: Path) -> dict[Path, Path]:
         mapping[generation_transcripts(run, user["name"])] = original / "conversations"
     for config in output.glob("*/*/evaluate/*/*/config.json"):
         record = json.loads(config.read_text())
-        source = mapping[Path(record["source_generation"])]
+        source = mapping[config.parent.parents[2] / "generate" / record["run_id"]]
         label = judge_model_label(record["judging"]["models"])
         mapping[config.parent] = (
             source / "evaluations" / f"j_{label}_TIMESTAMP__{source.name}"
@@ -755,7 +755,7 @@ def _normalized(path: Path, work: Path, layout: dict[Path, Path] | None = None) 
             "output_chatbot",
             "run_id",
             "evaluation_id",
-            "source_generation",
+            "generation_metadata",
         ):
             record.pop(key, None)
         if layout is not None and "judging" in record and path.parent in layout:

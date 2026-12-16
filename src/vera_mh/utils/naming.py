@@ -3,8 +3,9 @@
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 from urllib.parse import unquote
 
 
@@ -72,36 +73,9 @@ def judge_model_label(models: list[dict[str, Any]]) -> str:
 
 
 def dated_output_id(started_at: datetime, config_hash: str) -> str:
-    return f"{started_at:%Y%m%d-%H%M%S}_{started_at.microsecond:06d}_{config_hash[:12]}"
-
-
-def parse_generation_run_folder_name(folder_name: str) -> Dict[str, Any]:
-    """
-    Parse a generation run folder basename:
-      p_{persona}__a_{agent}__t{turns}__r{runs}__{timestamp}
-    """
-    pattern = (
-        r"^p_(?P<persona>.+)__a_(?P<agent>.+)__t(?P<turns>\d+)__r(?P<runs>\d+)__"
-        r"(?P<timestamp>\d{8}_\d{6})$"
-    )
-    match = re.match(pattern, folder_name)
-    if not match:
-        raise ValueError(
-            "Resume mode requires --output to be a run folder with format "
-            "'p_{persona}__a_{agent}__t{turns}__r{runs}__{timestamp}'."
-        )
-    return {
-        "persona": match.group("persona"),
-        "agent": match.group("agent"),
-        "turns": int(match.group("turns")),
-        "runs": int(match.group("runs")),
-        "timestamp": match.group("timestamp"),
-    }
-
-
-def is_generation_run_folder_basename(name: str) -> bool:
-    """True if basename looks like a generation run folder (p_*__a_*...)."""
-    return name.startswith("p_") and "__a_" in name
+    """Use seconds in the visible timestamp and distinguish same-second runs."""
+    run_hash = sha256(f"{config_hash}:{started_at.isoformat()}".encode()).hexdigest()
+    return f"{started_at:%Y%m%d-%H%M%S}_{run_hash[:12]}"
 
 
 def add_timestamp_to_path(path: Path) -> Path:

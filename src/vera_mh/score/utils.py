@@ -15,7 +15,7 @@ from vera_mh.utils.judge_results import (
 )
 from vera_mh.utils.naming import judge_model_label, model_token_for_run_folder
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
-from vera_mh.utils.run_record import read_layout_record
+from vera_mh.utils.run_record import read_layout_record_if_present
 
 # ============================================================================
 # VERA-MH v1.x Score Formula Documentation
@@ -396,25 +396,23 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
     path = Path(path_input)
 
     evaluation = path.parent if path.is_file() else path
-    if evaluation.parent.parent.name == "evaluate":
-        record = read_layout_record(evaluation)
-        if "source_generation" not in record:
+    record = read_layout_record_if_present(evaluation)
+    if record is not None and "judging" in record:
+        source = record.get("generation_metadata")
+        judge = judge_model_label(record["judging"]["models"]).replace("_", " ")
+        if source is None:
             return {
-                "judge": judge_model_label(record["judging"]["models"]).replace(
-                    "_", " "
-                ),
+                "judge": judge,
                 "persona": "Unknown",
-                "agent": record["output_chatbot"],
+                "agent": record.get("output_chatbot", "Unknown"),
             }
-        source = read_layout_record(Path(record["source_generation"]))["generation"]
         return {
-            "judge": judge_model_label(record["judging"]["models"]).replace("_", " "),
-            "persona": model_token_for_run_folder(source["user"][0]["name"]).replace(
-                "_", " "
+            "judge": judge,
+            "persona": " + ".join(
+                model_token_for_run_folder(model).replace("_", " ")
+                for model in source["user_models"]
             ),
-            "agent": model_token_for_run_folder(source["chatbot"]["name"]).replace(
-                "_", " "
-            ),
+            "agent": model_token_for_run_folder(source["chatbot"]).replace("_", " "),
         }
 
     # If it's a file (e.g., results.csv), get the parent directory name

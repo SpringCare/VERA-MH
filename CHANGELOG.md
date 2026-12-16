@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Breaking / migration
 
-- **Stage-first generation and evaluation**—New generated runs write to `output/<target>/<chatbot>/generate/<run-id>/<user-model>/`. Evaluations read the recorded run ID and write to `evaluate/<run-id>/<evaluation-id>/`; older generation layouts cannot be resumed. Run records now include `output_layout_version: 1` and the run ID.
+- **Stage-first generation and evaluation**—New generated runs write to `output/<target>/<chatbot>/generate/<run-id>/<user-model>/`. Evaluations read the recorded run ID and write to `evaluate/<run-id>/<evaluation-id>/`; older generation layouts cannot be resumed. Run records now include `output_layout_version: 1` and the run ID. Evaluation records keep the model metadata needed to score or pool after relocation.
 
 - **Name-first transcripts**—Generated transcripts are named `<name>__r<repeat>__chatbot-<chatbot>__user-<user>__<target>__<run-id>.txt`, with `__s<index>__<type>` added for multi-session runs, in place of a random tag. The run ID is the run folder's timestamp plus a 12-character hash of its name. Only characters unsafe in filenames are percent-encoded, so non-ASCII names stay readable. Resume finds a conversation's transcripts by that exact name. Before any model call, `--into` refuses a run folder whose transcripts use the old names or another target, run, or model, and generation rejects persona names that differ only in case or would make a filename too long to leave room for session and judgment suffixes. See the [output layout design](docs/design/output-layout.md#transcript-filenames).
 - **Name-first judgments**—Judgment TSVs, their per-question answers, and judge logs are named `<transcript name>__judge-<judge model>__i<instance>.tsv`, and a lone judge is instance 1. Rebuilding `results.csv` or the answers table, and `judge --into`, stop on a TSV without such a name instead of dropping or redoing that judgment. The old judgment-name parsers (`parse_evaluation_filename`, `parse_judge_metadata_from_evaluation_tsv_filename`, `extract_conversation_filename_from_tsv`) and `judge_evaluation_tsv_filename` are removed in favor of `judgment_filename` and `parse_judgment_filename` in `vera_mh.utils.naming`.
@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
-- **External transcript destinations**—`vera judge` takes `--chatbot` for external transcripts and defaults the evaluation grouping folder to the input directory name. Use `--run-folder` to choose another name. Each evaluation still gets a distinct ID.
+- **External transcript destinations**—`vera judge` takes `--chatbot` for external transcripts and defaults the evaluation grouping folder to the input directory name. Use `--run-folder` to choose another name. Each evaluation still gets a distinct ID. Resume checks the transcript names and contents, so an unchanged external input can be moved.
 
 - **Stage-first score outputs**—Scoring a versioned evaluation writes JSON and charts to `score/<run-id>/<evaluation-id>/`. The pipeline prints absolute generation, evaluation, and score paths.
 
