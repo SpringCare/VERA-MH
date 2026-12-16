@@ -93,8 +93,8 @@ def test_output_defaults_beside_the_conversation_run(tmp_path: Path) -> None:
     assert judging.output == str(tmp_path.resolve())
 
 
-def test_flat_folder_requires_explicit_output(tmp_path: Path) -> None:
-    """The legacy cwd-relative `evaluations/` fallback is gone; -o is required."""
+def test_flat_folder_requires_chatbot(tmp_path: Path) -> None:
+    """External inputs must identify the chatbot under test."""
     folder = _flat_folder(tmp_path)
 
     with pytest.raises(SystemExit) as error:
@@ -103,6 +103,25 @@ def test_flat_folder_requires_explicit_output(tmp_path: Path) -> None:
         )
 
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("name", [".", "..", "a/b", r"a\b"])
+def test_external_run_folder_must_be_one_name(tmp_path, name):
+    argv = [
+        "judge",
+        "-j",
+        "gpt-4o",
+        "--target",
+        "SI",
+        "--conversations",
+        str(_flat_folder(tmp_path)),
+        "--chatbot",
+        "test",
+        "--run-folder",
+        name,
+    ]
+    with pytest.raises(ValueError, match="single"):
+        judge.resolve_configs(vera.build_parser().parse_args(argv))
 
 
 def test_flat_folder_works_with_explicit_output(tmp_path: Path) -> None:
@@ -115,6 +134,8 @@ def test_flat_folder_works_with_explicit_output(tmp_path: Path) -> None:
             "gpt-4o",
             "--conversations",
             str(folder),
+            "--chatbot",
+            "acme-bot",
             "--target",
             "SI",
             "-o",

@@ -39,7 +39,7 @@ from vera_mh.utils.config_schema import (
     RunConfig,
 )
 from vera_mh.utils.conversation_layout import resolve_conversation_input
-from vera_mh.utils.naming import generation_output_base
+from vera_mh.utils.naming import generation_output_base, validate_run_folder_name
 from vera_mh.utils.run_record import build_run_record
 from vera_mh.utils.utils import parse_key_value_list
 
@@ -142,6 +142,12 @@ def _from_cli(
     annotation_columns = list(resolved.persona_annotation_columns)
 
     folders = [str(Path(folder).resolve()) for folder in conversations]
+    run_folder = getattr(args, "run_folder", None)
+    if invocation.into is not None and run_folder is not None:
+        raise ConfigError("--run-folder names a fresh run group; use --into to resume")
+    external = _external_destination(
+        folders[0], getattr(args, "chatbot", None), run_folder
+    )
     return [
         RunConfig(
             invocation=invocation,
@@ -156,6 +162,7 @@ def _from_cli(
                 per_judge=flag_value(args, "per_judge", defaults=DEFAULTS),
                 personas=personas,
                 persona_annotation_columns=annotation_columns,
+                **external,
             ),
         )
     ]
@@ -234,6 +241,11 @@ def _from_config(
     output = judging.get("output", DEFAULTS["output"])
     if output is not None and (not isinstance(output, str) or not output):
         raise ConfigError("judging.output must be null or a path string")
+    external = _external_destination(
+        conversations[0],
+        judging.get("external_chatbot"),
+        judging.get("run_folder"),
+    )
     output_root = _output_root(
         conversations[0], path_from_root(output) if output is not None else None
     )
@@ -252,6 +264,7 @@ def _from_config(
                 per_judge=judging.get("per_judge", DEFAULTS["per_judge"]),
                 personas=personas,
                 persona_annotation_columns=annotation_columns,
+                **external,
             ),
         )
     ]
@@ -299,28 +312,32 @@ def _target_from_selection(selection: str) -> ResolvedTarget:
     return load_target(resolve_target_manifest(_reject_target_all(selection)))
 
 
+def _external_destination(
+    conversations: str,
+    chatbot: Any,
+    run_folder: Any,
+) -> dict[str, str]:
+    _, generated, name = resolve_conversation_input(conversations)
+    if generated is not None:
+        if chatbot is not None or run_folder is not None:
+            raise ConfigError(
+                "--chatbot and --run-folder are for external transcripts only"
+            )
+        return {}
+    if not isinstance(chatbot, str) or not chatbot.strip():
+        raise ConfigError("external conversations require --chatbot")
+    folder = run_folder if run_folder is not None else name
+    validate_run_folder_name(folder)
+    return {"external_chatbot": chatbot, "run_folder": folder}
+
+
 def _output_root(conversations: str, output: str | None) -> str:
-    """Decide where the evaluation run folder goes.
-
-    Defaults beside the transcripts being judged, at
-    `<conversation run>/evaluations/`, so the output records what produced it.
-
-    When the input is not a recognizable generation run — a legacy flat folder of
-    `.txt` files — there is nothing to derive from, and `--output` is required. Legacy
-    `judge.py` instead wrote to `evaluations/` relative to the working directory;
-    that silently detached results from their input and is not carried over. See
-    the breaking-change note in CHANGELOG.md.
-    """
+    """Resolve the output base for either a generation run or external input."""
     if output is not None:
         return str(Path(output).resolve())
-
     _, generation_run, _ = resolve_conversation_input(conversations)
     if generation_run is None:
-        raise ConfigError(
-            f"cannot derive an output location from {conversations}: it is not a "
-            "generation run folder. Pass --output to say where evaluations "
-            "should go."
-        )
+        return str(Path("output").resolve())
     return str(generation_output_base(Path(generation_run)))
 
 
@@ -369,6 +386,16 @@ def register(subparsers: argparse._SubParsersAction) -> None:
             "Conversation run folder to judge (exactly one; judge folders "
             "separately and combine with 'vera pool')"
         ),
+    )
+    parser.add_argument(
+        "--chatbot",
+        default=argparse.SUPPRESS,
+        help="Chatbot under test (required for external transcripts only)",
+    )
+    parser.add_argument(
+        "--run-folder",
+        default=argparse.SUPPRESS,
+        help="External evaluation grouping folder (default: input folder name)",
     )
     target = parser.add_mutually_exclusive_group()
     target.add_argument(

@@ -51,6 +51,8 @@ RECORD_ONLY_KEYS = frozenset(
         "evaluation_id",
         "generation_metadata",
         "output_target",
+        "output_chatbot",
+        "external_input_fingerprint",
     }
 )
 
@@ -174,6 +176,17 @@ def check_record_inputs(config: dict[str, Any]) -> None:
 def file_checksum(path: str | Path) -> str:
     """`sha256:<hex>` of a file's bytes."""
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def transcript_set_fingerprint(folder: Path) -> str:
+    """Identify an external transcript set independently of its folder path."""
+    manifest = [
+        (path.name, file_checksum(path))
+        for path in sorted(folder.glob("*.txt"))
+        if path.is_file()
+    ]
+    data = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def _input_files(run_config: RunConfig) -> list[str]:

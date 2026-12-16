@@ -401,7 +401,11 @@ def extract_model_names_from_path(path_input: str) -> Dict[str, str]:
         source = record.get("generation_metadata")
         judge = judge_model_label(record["judging"]["models"]).replace("_", " ")
         if source is None:
-            return {"judge": judge, "persona": "Unknown", "agent": "Unknown"}
+            return {
+                "judge": judge,
+                "persona": "Unknown",
+                "agent": record.get("output_chatbot", "Unknown"),
+            }
         return {
             "judge": judge,
             "persona": " + ".join(

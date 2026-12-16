@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **External transcript destinations**—`vera judge` takes `--chatbot` for external transcripts and defaults the evaluation grouping folder to the input directory name. Use `--run-folder` to choose another name. Each evaluation still gets a distinct ID. Resume checks the transcript names and contents, so an unchanged external input can be moved.
+
 - **Stage-first score outputs**—Scoring a versioned evaluation writes JSON and charts to `score/<run-id>/<evaluation-id>/`. The pipeline prints absolute generation, evaluation, and score paths.
 
 - **Each generation session owns its log**—`Conversation._run_session()` opens the session's log, writes its failure line (`CONVERSATION FAILED` or `RUN FAILED`) there, and closes it, so `Conversation.run()` only manages the two clients. A failure outside a session, such as client setup or entering a session, is reported only by the job loop's `job_failed` event; it used to be written to the previous session's already-closed logger.

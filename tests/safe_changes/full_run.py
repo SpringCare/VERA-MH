@@ -752,6 +752,7 @@ def _normalized(path: Path, work: Path, layout: dict[Path, Path] | None = None) 
         for key in (
             "output_layout_version",
             "output_target",
+            "output_chatbot",
             "run_id",
             "evaluation_id",
             "generation_metadata",

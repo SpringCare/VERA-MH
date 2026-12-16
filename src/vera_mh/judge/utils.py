@@ -47,19 +47,6 @@ def parse_judge_models(model_arg):
     return judge_models
 
 
-def build_evaluation_run_folder_path(
-    output_root: str,
-    judge_info: str,
-    timestamp: str,
-    conversation_run_basename: str,
-) -> str:
-    """
-    Build the folder path for a judge evaluation run.
-    """
-    folder_name = f"j_{judge_info}_{timestamp}__{conversation_run_basename}"
-    return str(Path(output_root) / folder_name)
-
-
 def build_judge_task_log_path(
     conversation_filename: str,
     judge_model: str,

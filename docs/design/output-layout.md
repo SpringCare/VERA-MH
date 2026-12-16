@@ -166,11 +166,10 @@ version produces an error before any artifacts are written.
 | `--into <run>` resumes one user model's generation | Pass `generate/<run-id>/` to resume that run across user models |
 | Commands report results in stage-specific formats | Each command ends with the paths it produced |
 
-## Open questions
+## External transcripts
 
-1. **External transcripts.** Judgments of transcripts created outside
-   `vera generate` reuse the whole transcript filename and append the same
-   `__judge-<model>__i<instance>` suffix as generated transcripts. Open: where
-   their evaluation directory lives, since they have no generation run ID. One
-   option is to register them under a generation run directory with an input
-   manifest.
+External inputs use the rubric's directory for the target and require `vera judge --chatbot`.
+The input directory's basename is their default run ID. Pass `--run-folder <name>` to use a
+different grouping folder. This option takes a single folder name. The evaluation records the original path as provenance and checks the names and contents of
+the transcripts when resuming. Each fresh evaluation receives its own ID even when inputs
+share a basename. The judgment naming and scoring layouts are the same as for generated runs.
