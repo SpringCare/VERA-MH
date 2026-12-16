@@ -56,9 +56,8 @@ from .config import (
 # CLI behavior defaults, applied during resolution by `flag_value` rather than
 # by the parser — see `vera_cli/generate.py` for why the parser cannot hold them.
 #
-# `output` has no static default: `run_scoring` writes `scores/scores.json`
-# beside the results CSV when it is None. `personas` defaults to None rather
-# than to a personas file; see the module docstring.
+# `run_scoring` derives the default output from the evaluation location.
+# `personas` defaults to None; see the module docstring.
 DEFAULTS: dict[str, Any] = {
     "output": None,
     "personas": None,
@@ -233,8 +232,10 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         metavar="<scores.json>",
         default=argparse.SUPPRESS,
         help=(
-            "Path for the scores JSON "
-            "(default: scores/scores.json beside the results CSV)"
+            "Path for the scores JSON. A stage-first evaluation defaults to "
+            "<target>/<chatbot>/score/<run-id>/<evaluation-id>/scores.json "
+            "under the output base. Other inputs default to scores/scores.json "
+            "beside the results CSV."
         ),
     )
     parser.add_argument(
