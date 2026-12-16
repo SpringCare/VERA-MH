@@ -323,11 +323,23 @@ def test_external_resume_checks_transcripts_after_a_move(
         )
     (evaluation,) = (output / "SI" / "mock-bot" / "evaluate" / "external").iterdir()
 
-    relocated = transcripts.rename(tmp_path / "renamed")
-    resume = args + ["--conversations", str(relocated), "--into", str(evaluation)]
     with patch.object(
         LLMFactory, "create_llm", side_effect=AssertionError("Unexpected model call")
     ) as factory:
+        assert (
+            vera.main(
+                [
+                    "judge",
+                    "--config",
+                    str(evaluation / "config.json"),
+                    "--into",
+                    str(evaluation),
+                ]
+            )
+            == 0
+        )
+        relocated = transcripts.rename(tmp_path / "renamed")
+        resume = args + ["--conversations", str(relocated), "--into", str(evaluation)]
         assert vera.main(resume) == 0
         (relocated / "sample.txt").write_text(
             "user: other\nchatbot: hello", encoding="utf-8"

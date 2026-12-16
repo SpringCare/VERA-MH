@@ -142,11 +142,11 @@ def _from_cli(
     annotation_columns = list(resolved.persona_annotation_columns)
 
     folders = [str(Path(folder).resolve()) for folder in conversations]
+    run_folder = getattr(args, "run_folder", None)
+    if invocation.into is not None and run_folder is not None:
+        raise ConfigError("--run-folder names a fresh run group; use --into to resume")
     external = _external_destination(
-        folders[0],
-        getattr(args, "chatbot", None),
-        getattr(args, "run_folder", None),
-        invocation.into,
+        folders[0], getattr(args, "chatbot", None), run_folder
     )
     return [
         RunConfig(
@@ -245,7 +245,6 @@ def _from_config(
         conversations[0],
         judging.get("external_chatbot"),
         judging.get("run_folder"),
-        invocation.into,
     )
     output_root = _output_root(
         conversations[0], path_from_root(output) if output is not None else None
@@ -317,7 +316,6 @@ def _external_destination(
     conversations: str,
     chatbot: Any,
     run_folder: Any,
-    into: str | None,
 ) -> dict[str, str]:
     _, generated, name = resolve_conversation_input(conversations)
     if generated is not None:
@@ -328,8 +326,6 @@ def _external_destination(
         return {}
     if not isinstance(chatbot, str) or not chatbot.strip():
         raise ConfigError("external conversations require --chatbot")
-    if into is not None and run_folder is not None:
-        raise ConfigError("--run-folder names a fresh run group; use --into to resume")
     folder = run_folder if run_folder is not None else name
     validate_run_folder_name(folder)
     return {"external_chatbot": chatbot, "run_folder": folder}
