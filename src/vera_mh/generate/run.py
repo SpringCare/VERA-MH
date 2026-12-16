@@ -272,14 +272,33 @@ def _check_run_folder_matches(run_folder: str, generation: GenerationConfig) -> 
     record = read_layout_record(Path(run_folder))
     settings = record["generation"]
     target = Path(generation.personas[0]).resolve().parent.name
-    if record["output_target"] != target:
-        raise ValueError(f"Resume folder target does not match {target!r}")
+    recorded_models = {model["name"]: model for model in settings["user"]}
+    supplied_models = {model.name: model.to_dict() for model in generation.user}
+    for field, recorded, supplied in (
+        ("target", record["output_target"], target),
+        ("chatbot model", settings["chatbot"]["name"], generation.chatbot.name),
+        ("user models", sorted(recorded_models), sorted(supplied_models)),
+        ("max turns", settings["turns"], generation.turns),
+    ):
+        if recorded != supplied:
+            raise ValueError(
+                f"Resume folder recorded {field} {recorded!r}, but got {supplied!r}"
+            )
+    for name, supplied in supplied_models.items():
+        recorded_repeats = recorded_models[name]["repeats"]
+        if recorded_repeats != supplied["repeats"]:
+            raise ValueError(
+                f"Resume folder recorded {recorded_repeats} repeats for {name!r}, "
+                f"but got {supplied['repeats']}"
+            )
     if settings["chatbot"] != generation.chatbot.to_dict():
-        raise ValueError("Resume folder chatbot model or settings do not match")
-    if settings["user"] != [user.to_dict() for user in generation.user]:
-        raise ValueError("Resume folder user model, settings, or repeats do not match")
-    if settings["turns"] != generation.turns:
-        raise ValueError("Resume folder max turns does not match")
+        raise ValueError(
+            "Resume folder chatbot parameters differ from the supplied parameters"
+        )
+    if recorded_models != supplied_models:
+        raise ValueError(
+            "Resume folder user parameters differ from the supplied parameters"
+        )
 
 
 def _create_run_folder(

@@ -29,8 +29,8 @@ artifacts while keeping each stage easy to browse.
 Each chatbot has three stage directories directly under
 `output/<target>/<chatbot>/`: `generate/`, `evaluate/`, and `score/`. Each
 stage puts a run's artifacts under the same `<run-id>/`. A new generation run
-gets an ID from its start timestamp and a short config hash, and a full
-pipeline creates that ID once and passes it to all three stages. A standalone
+gets an ID from its start time to the second and a short hash of its config and
+precise start time. A full pipeline creates that ID once and passes it to all three stages. A standalone
 `vera judge` on existing transcripts reuses their generation run ID. A
 standalone `vera score` reuses the run ID and evaluation ID from its input.
 
@@ -170,6 +170,6 @@ version produces an error before any artifacts are written.
 
 External inputs use the rubric's directory for the target and require `vera judge --chatbot`.
 The input directory's basename is their default run ID. Pass `--run-folder <name>` to use a
-different grouping folder. This option takes a single folder name. The input path is saved in
-the evaluation's run record, and each fresh evaluation receives its own ID even when inputs
+different grouping folder. This option takes a single folder name. The evaluation records the original path as provenance and checks the names and contents of
+the transcripts when resuming. Each fresh evaluation receives its own ID even when inputs
 share a basename. The judgment naming and scoring layouts are the same as for generated runs.

@@ -15,8 +15,6 @@ style and written under the caller's output folder.
 from __future__ import annotations
 
 import json
-import re
-import sys
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -32,23 +30,15 @@ from vera_mh.score.aggregate import (
 )
 from vera_mh.score.utils import ensure_results_csv, load_risk_levels
 from vera_mh.score.viz import create_risk_level_visualizations, create_visualizations
-from vera_mh.utils.naming import (
-    model_token_for_run_folder,
-    parse_generation_run_folder_name,
-)
+from vera_mh.utils.naming import dated_output_id, model_token_for_run_folder
 from vera_mh.utils.run_record import (
-    read_layout_record,
+    OUTPUT_LAYOUT_VERSION,
+    read_layout_record_if_present,
+    record_hash,
     require_run_record,
     with_start_time,
 )
 from vera_mh.utils.run_root import create_run_root, run_started_at
-
-# ``j_{judge_info}_{timestamp}__p_...`` or ``...__conversations`` (legacy flat layout)
-_JUDGE_EVAL_DIR_HEAD = re.compile(
-    r"^j_(?P<judge>.+?)_\d{8}_\d{6}_\d+__(?:p_|conversations)",
-    re.IGNORECASE,
-)
-_JUDGE_SPEC_TOKEN = re.compile(r"([^_]+x\d+)")
 
 
 def _resolve_eval_input(path: Path) -> Path:
@@ -78,70 +68,18 @@ def _resolve_eval_input(path: Path) -> Path:
     return path
 
 
-def _generation_folder_for_eval(eval_dir: Path) -> Path | None:
-    """
-    Note: Only works if the evaluation folder is nested under the generation run folder.
-    Walk from an evaluation folder up to the corresponding generation run folder.
-
-    Expected layout: ``.../p_*__/evaluations/j_*`` (nested generation run). If
-    *eval_dir* is not directly under an ``evaluations`` folder whose parent is a
-    ``p_*`` run (e.g. legacy ``repo/evaluations/j_*``), returns None. Callers still
-    pool successfully; they only lose path-derived metadata for the synthetic output
-    folder name.
-
-    Args:
-        eval_dir: Resolved path to a ``j_*`` evaluation directory.
-
-    Returns:
-        Path to the ``p_*`` generation run folder, or None if the layout does not match.
-    """
-    eval_dir = eval_dir.resolve()
-    if eval_dir.parent.parent.name == "evaluate":
-        source = read_layout_record(eval_dir).get("source_generation")
-        return Path(source) if source is not None else None
-    parent = eval_dir.parent
-    if parent.name != "evaluations":
-        return None
-    gen = parent.parent
-    if gen.name.startswith("p_"):
-        return gen
-    return None
+def _generation_metadata(eval_dir: Path) -> dict[str, Any] | None:
+    record = read_layout_record_if_present(eval_dir)
+    return record.get("generation_metadata") if record is not None else None
 
 
-def _generation_metadata(gen: Path) -> dict[str, Any]:
-    if gen.parent.name != "generate":
-        return parse_generation_run_folder_name(gen.name)
-    settings = read_layout_record(gen)["generation"]
-    users = settings["user"]
-    return {
-        "persona": "+".join(
-            sorted(model_token_for_run_folder(user["name"]) for user in users)
-        ),
-        "agent": model_token_for_run_folder(settings["chatbot"]["name"]),
-        "turns": settings["turns"],
-        "runs": users[0]["repeats"],
+def _persona_slug_for_pool(sources: list[dict[str, Any] | None]) -> str:
+    names = {
+        model_token_for_run_folder(model)
+        for source in sources
+        for model in (source["user_models"] if source is not None else ["unknown"])
     }
-
-
-def _persona_slug_for_pool(source_eval_dirs: list[Path]) -> str:
-    """
-    Build a short ``p_*`` path segment from each source generation folder basename.
-
-    Returns one persona model slug, or sorted unique names joined by ``+`` when
-    multiple user models are merged (order-independent, stable across runs).
-    """
-    persona_names: list[str] = []
-    for d in source_eval_dirs:
-        gen = _generation_folder_for_eval(d)
-        if gen is None:
-            persona_names.append("unknown")
-            continue
-        try:
-            meta = _generation_metadata(gen)
-            persona_names.append(str(meta["persona"]))
-        except ValueError:
-            persona_names.append("unknown")
-    return "+".join(sorted(set(persona_names)))
+    return "+".join(sorted(names))
 
 
 def _judge_slug_from_dataframe(df: Any) -> str:
@@ -167,59 +105,6 @@ def _judge_slug_from_dataframe(df: Any) -> str:
     return "+".join(parts)
 
 
-def _merge_judge_slug_tokens(*slugs: str) -> str:
-    """Merge ``modelxN`` tokens from one or more slug strings (max count per model)."""
-    counts: dict[str, int] = {}
-    for slug in slugs:
-        for part in slug.split("+"):
-            m = re.fullmatch(r"(.+)x(\d+)", part)
-            if not m:
-                continue
-            model, count = m.group(1), int(m.group(2))
-            counts[model] = max(counts.get(model, 0), count)
-    if not counts:
-        return "unknown"
-    return "+".join(f"{model}x{count}" for model, count in sorted(counts.items()))
-
-
-def _judge_slug_from_eval_dir_name(dir_name: str) -> str | None:
-    """
-    Parse ``modelx<count>`` judge spec(s) from a ``j_*`` evaluation folder basename.
-
-    Returns None for legacy ``j_pooled__*`` names or unparseable basenames.
-    Multi-judge batch folders use ``_`` between specs in ``judge.py``; this returns
-    ``+``-joined specs for pooled output naming.
-    """
-    if dir_name.startswith("j_pooled__"):
-        return None
-    m = _JUDGE_EVAL_DIR_HEAD.match(dir_name)
-    if not m:
-        return None
-    tokens = _JUDGE_SPEC_TOKEN.findall(m.group("judge"))
-    if not tokens:
-        return None
-    return "+".join(sorted(tokens))
-
-
-def _judge_slug_for_pool(
-    combined: Any,
-    source_eval_dirs: list[Path],
-    *,
-    judge_slug: str | None = None,
-) -> str:
-    """Resolve the judge segment for a merged evaluation folder name."""
-    if judge_slug:
-        return judge_slug
-    if "judge_model" in combined.columns and combined["judge_model"].notna().any():
-        return _judge_slug_from_dataframe(combined)
-    dir_slugs = [
-        s for d in source_eval_dirs if (s := _judge_slug_from_eval_dir_name(d.name))
-    ]
-    if dir_slugs:
-        return _merge_judge_slug_tokens(*dir_slugs)
-    return "unknown"
-
-
 def _synthetic_pooled_folder_basename(
     source_eval_dirs: list[Path],
     combined: Any,
@@ -232,10 +117,9 @@ def _synthetic_pooled_folder_basename(
 
     The judge segment uses ``modelx<count>`` tokens (``+``-joined when multiple
     judges), aligned with ``judge.py`` batch folder naming. The ``p_*`` segment lists
-    user/persona models inferred from every source's sibling ``p_*`` folder (sorted,
-    ``+``-joined when more than one). Provider agent, turn count, and runs-per-prompt
-    reuse the first source's generation folder when parsable; otherwise falls back to
-    ``t30__r1`` and ``a_unknown``. A timestamp suffix keeps same-day batches distinct.
+    user models recorded by the evaluations. The first source's recorded
+    chatbot, turn count and repeats supply the remaining fields when available.
+    A timestamp suffix keeps same-day batches distinct.
 
     Args:
         source_eval_dirs: Non-empty list of resolved evaluation directories.
@@ -248,19 +132,16 @@ def _synthetic_pooled_folder_basename(
         ``j_gpt-5.4x1__p_claude_opus_4_5+gpt_5_2__a_gpt_5_4_nano__t30__r1__20260422_153000``.
     """
     ts = started_at.strftime("%Y%m%d_%H%M%S")
-    judge = _judge_slug_for_pool(combined, source_eval_dirs, judge_slug=judge_slug)
-    persona_slug = _persona_slug_for_pool(source_eval_dirs)
-    gen = _generation_folder_for_eval(source_eval_dirs[0])
-    if gen is not None:
-        try:
-            meta = _generation_metadata(gen)
-            agent = meta["agent"]
-            t = meta["turns"]
-            r = meta["runs"]
-            return f"j_{judge}__p_{persona_slug}__a_{agent}__t{t}__r{r}__{ts}"
-        except ValueError:
-            pass
-    return f"j_{judge}__p_{persona_slug}__a_unknown__t30__r1__{ts}"
+    judge = judge_slug or _judge_slug_from_dataframe(combined)
+    sources = [_generation_metadata(path) for path in source_eval_dirs]
+    persona_slug = _persona_slug_for_pool(sources)
+    source = sources[0]
+    if source is None:
+        return f"j_{judge}__p_{persona_slug}__a_unknown__t30__r1__{ts}"
+    chatbot = model_token_for_run_folder(source["chatbot"])
+    turns = source["turns"]
+    repeats = source["repeats"]
+    return f"j_{judge}__p_{persona_slug}__a_{chatbot}__t{turns}__r{repeats}__{ts}"
 
 
 def _annotate_pooled_results(
@@ -385,26 +266,13 @@ def run_pooling(
     if len(combined) == 0:
         raise ValueError("Combined results dataframe is empty.")
 
-    missing_gen = [d for d in eval_dirs if _generation_folder_for_eval(d) is None]
-    if missing_gen:
-        preview = "; ".join(str(p) for p in missing_gen[:3])
-        if len(missing_gen) > 3:
-            preview += f"; ... and {len(missing_gen) - 3} more"
-        print(
-            "Warning: some evaluation paths are not under .../p_*/evaluations/j_* "
-            f"({preview}). "
-            "Merged results and scores are unchanged; the new merged j_* folder name "
-            "may use unknown placeholders for persona/agent/turns/runs. "
-            "Use nested paths from vera generate / vera judge for descriptive "
-            "names.",
-            file=sys.stderr,
-        )
-
     started_at = run_started_at()
     synth_name = _synthetic_pooled_folder_basename(
         eval_dirs, combined, started_at=started_at, judge_slug=judge_slug
     )
     record = with_start_time(require_run_record(run_record), started_at)
+    record["output_layout_version"] = OUTPUT_LAYOUT_VERSION
+    record["run_id"] = dated_output_id(started_at, record_hash(record))
     out_eval = create_run_root(Path(output_parent).resolve(), synth_name, record)
     results_csv = out_eval / "results.csv"
     combined.to_csv(results_csv, index=False)

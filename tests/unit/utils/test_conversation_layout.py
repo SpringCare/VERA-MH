@@ -18,6 +18,7 @@ def test_resolve_run_root_and_model_folder(tmp_path):
 def test_reject_old_generation_layout(tmp_path):
     run = tmp_path / "p_user__a_bot__t5__r1__20261015_194125"
     run.mkdir()
+    (run / "config.json").write_text('{"generation": {}}', encoding="utf-8")
     with pytest.raises(ValueError, match="unsupported output layout"):
         resolve_conversation_input(str(run))
 

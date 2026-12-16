@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from vera_mh.utils.run_record import transcript_set_fingerprint
+
 
 def minimal_run_record() -> dict[str, Any]:
     return {"format_version": 1, "provenance": {"started_at": None}}
@@ -40,9 +42,11 @@ def existing_external_evaluation(folder, config):
     path.mkdir(parents=True, exist_ok=True)
     record = {
         "output_layout_version": 1,
-        "run_id": path.name.split("__")[-1],
+        "run_id": path.name,
         "evaluation_id": path.name,
-        "external_input": str(Path(config.conversations[0]).resolve()),
+        "external_input_fingerprint": transcript_set_fingerprint(
+            Path(config.conversations[0])
+        ),
         "output_chatbot": config.external_chatbot,
         "output_target": Path(config.rubrics[0].rubric_file).resolve().parent.name,
         "judging": config.to_dict(),

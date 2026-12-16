@@ -91,10 +91,12 @@ class TestBuildAnswersDataframe:
     """Test the run-level wide aggregate."""
 
     def _eval_folder(self, tmp_path: Path) -> Path:
-        folder = (
-            tmp_path / "j_mockx1_20260101_000000__p_x__a_y__t1__r1__20260101_000000"
-        )
+        folder = tmp_path / "evaluation"
         folder.mkdir(parents=True)
+        (folder / "config.json").write_text(
+            '{"output_layout_version": 1, "run_id": "20260101_000000"}',
+            encoding="utf-8",
+        )
         return folder
 
     def test_columns_follow_rubric_order_not_sort_order(self, tmp_path: Path):

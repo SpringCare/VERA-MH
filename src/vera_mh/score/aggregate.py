@@ -28,9 +28,9 @@ from vera_mh.score.utils import (
     read_judge_results_csv,
 )
 from vera_mh.utils.judge_results import DIMENSIONS
-from vera_mh.utils.naming import score_folder
+from vera_mh.utils.naming import evaluation_chatbot_root, score_folder
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
-from vera_mh.utils.run_record import read_layout_record
+from vera_mh.utils.run_record import read_layout_record_if_present
 
 # Map option names to shorter keys for analysis
 OPTION_MAP = {
@@ -120,13 +120,12 @@ def _calculate_conversation_metrics(df: pd.DataFrame) -> Tuple[int, float, float
 def scores_output_dir(csv_path: str, dir_name: str = "scores") -> Path:
     """Directory for derived scoring artifacts (``<judge_run>/<dir_name>``)."""
     evaluation = Path(csv_path).resolve().parent
-    if evaluation.parent.parent.name == "evaluate" and dir_name == "scores":
-        record = read_layout_record(evaluation)
-        d = score_folder(
-            evaluation.parents[2], record["run_id"], record["evaluation_id"]
-        )
-    else:
-        d = evaluation / dir_name
+    d = evaluation / dir_name
+    chatbot_root = evaluation_chatbot_root(evaluation)
+    if chatbot_root is not None and dir_name == "scores":
+        record = read_layout_record_if_present(evaluation)
+        if record is not None and "output_target" in record:
+            d = score_folder(chatbot_root, record["run_id"], record["evaluation_id"])
     d.mkdir(parents=True, exist_ok=True)
     return d
 
