@@ -18,7 +18,7 @@ from vera_mh.utils.naming import (
     persona_name_from_filename,
     read_judgment_filename,
 )
-from vera_mh.utils.run_record import evaluation_run_id, read_layout_record
+from vera_mh.utils.run_record import read_layout_record_if_present
 
 
 def load_rubric_structure(
@@ -105,10 +105,9 @@ def build_results_csv_from_tsv_files(evaluations_dir) -> pd.DataFrame:
     evaluations_dir = Path(evaluations_dir)
     results = []
 
-    run_id = evaluation_run_id(evaluations_dir)
-    generated = evaluations_dir.parent.parent.name == "evaluate" and (
-        "source_generation" in read_layout_record(evaluations_dir)
-    )
+    record = read_layout_record_if_present(evaluations_dir)
+    run_id = record["run_id"] if record is not None else evaluations_dir.name
+    generated = record is not None and "generation_metadata" in record
 
     # Find all TSV files in the directory
     tsv_files = list(evaluations_dir.glob("*.tsv"))

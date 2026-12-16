@@ -91,17 +91,17 @@ def test_risk_levels_match_each_targets_personas_file(personas_file):
 
 @pytest.mark.unit
 def test_stage_score_uses_all_rows_with_unequal_user_model_counts(tmp_path):
-    from tests.mocks.run_record import generation_run_fixture
-
-    root = generation_run_fixture(tmp_path)
-    evaluation = root.parents[1] / "evaluate" / root.name / "evaluation"
+    evaluation = tmp_path / "moved-evaluation"
     evaluation.mkdir(parents=True)
     (evaluation / "config.json").write_text(
         json.dumps(
             {
                 "output_layout_version": 1,
-                "source_generation": str(root),
-                "run_id": root.name,
+                "generation_metadata": {
+                    "chatbot": "bot",
+                    "user_models": ["more", "fewer"],
+                },
+                "run_id": "run",
                 "evaluation_id": evaluation.name,
                 "judging": {"models": [{"name": "judge", "repeats": 1}]},
             }
@@ -127,6 +127,7 @@ def test_stage_score_uses_all_rows_with_unequal_user_model_counts(tmp_path):
     assert breakdown["fewer"]["aggregates"]["vera_score"] == 0
 
 
+@pytest.mark.unit
 def test_score_results_basic(tmp_path):
     """Test basic scoring functionality with simple results."""
     # Arrange

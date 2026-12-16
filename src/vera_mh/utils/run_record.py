@@ -49,10 +49,10 @@ RECORD_ONLY_KEYS = frozenset(
         "output_layout_version",
         "run_id",
         "evaluation_id",
-        "source_generation",
+        "generation_metadata",
         "output_target",
         "output_chatbot",
-        "external_input",
+        "external_input_fingerprint",
     }
 )
 
@@ -125,12 +125,16 @@ def read_layout_record(root: Path) -> dict[str, Any]:
     return record
 
 
+def read_layout_record_if_present(root: Path) -> dict[str, Any] | None:
+    """Read a versioned run record when one accompanies the input."""
+    if not (root / RECORD_FILE).is_file():
+        return None
+    return read_layout_record(root)
+
+
 def evaluation_run_id(root: Path) -> str:
-    if root.parent.parent.name == "evaluate":
-        return read_layout_record(root)["run_id"]
-    # Standalone external input still uses its existing location until its
-    # separate CLI change lands.
-    return root.name.split("__")[-1]
+    record = read_layout_record_if_present(root)
+    return record["run_id"] if record is not None else root.name
 
 
 def require_run_record(record: dict[str, Any] | None) -> dict[str, Any]:
@@ -172,6 +176,17 @@ def check_record_inputs(config: dict[str, Any]) -> None:
 def file_checksum(path: str | Path) -> str:
     """`sha256:<hex>` of a file's bytes."""
     return "sha256:" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def transcript_set_fingerprint(folder: Path) -> str:
+    """Identify an external transcript set independently of its folder path."""
+    manifest = [
+        (path.name, file_checksum(path))
+        for path in sorted(folder.glob("*.txt"))
+        if path.is_file()
+    ]
+    data = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def _input_files(run_config: RunConfig) -> list[str]:

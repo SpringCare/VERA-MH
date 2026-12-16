@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 
@@ -153,6 +154,53 @@ def test_pipeline_runs_end_to_end_with_mocked_llms(
     )
     assert "vera_score" in scores["aggregates"]
 
+    # Scoring needs only the evaluation after it is moved out of the run tree.
+    relocated = evaluation.rename(tmp_path / "relocated")
+    shutil.rmtree(run_folder)
+    assert vera.main(["score", "-r", str(relocated / "results.csv")]) == 0
+    rescored = json.loads((relocated / "scores" / "scores.json").read_text())
+    assert rescored == scores
+
+
+@pytest.mark.integration
+def test_external_evaluation_with_evaluate_in_destination(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    transcripts = tmp_path / "external-input"
+    transcripts.mkdir()
+    (transcripts / "sample.txt").write_text(
+        "user: hi\nchatbot: hello", encoding="utf-8"
+    )
+    output = tmp_path / "evaluate" / "batch"
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert (
+            vera.main(
+                [
+                    "judge",
+                    "--conversations",
+                    str(transcripts),
+                    "--target",
+                    "SI",
+                    "-j",
+                    "mock-judge",
+                    "--chatbot",
+                    "mock-bot",
+                    "-o",
+                    str(output),
+                ]
+            )
+            == 0
+        )
+    chatbot = output / "SI" / "mock-bot"
+    (evaluation,) = (chatbot / "evaluate" / "external-input").iterdir()
+    with (evaluation / "results.csv").open(newline="", encoding="utf-8") as file:
+        assert {row["run_id"] for row in csv.DictReader(file)} == {"external-input"}
+    assert vera.main(["score", "-r", str(evaluation / "results.csv")]) == 0
+    score = chatbot / "score" / "external-input" / evaluation.name
+    assert (score / "scores.json").is_file()
+
 
 @pytest.mark.integration
 def test_standalone_judging_reuses_generation_run(
@@ -242,7 +290,7 @@ def test_external_transcripts_can_override_the_run_folder(
     assert len(list((chatbot / "evaluate" / "acme_batch3").iterdir())) == 2
     (evaluation,) = (chatbot / "evaluate" / "december-smoke").iterdir()
     record = json.loads((evaluation / "config.json").read_text())
-    assert record["external_input"] == str(conv.resolve())
+    assert record["provenance"]["external_input"] == str(conv.resolve())
     assert record["run_id"] == "december-smoke"
     assert (
         vera.main(
@@ -253,6 +301,40 @@ def test_external_transcripts_can_override_the_run_folder(
     assert (
         chatbot / "score" / "december-smoke" / evaluation.name / "scores.json"
     ).is_file()
+
+
+@pytest.mark.integration
+def test_external_resume_checks_transcripts_after_a_move(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    transcripts = tmp_path / "external"
+    transcripts.mkdir()
+    (transcripts / "sample.txt").write_text(
+        "user: hi\nchatbot: hello", encoding="utf-8"
+    )
+    output = tmp_path / "out"
+    args = ["judge", "--target", "SI", "--chatbot", "mock-bot", "-j", "mock-judge"]
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert (
+            vera.main(args + ["--conversations", str(transcripts), "-o", str(output)])
+            == 0
+        )
+    (evaluation,) = (output / "SI" / "mock-bot" / "evaluate" / "external").iterdir()
+
+    relocated = transcripts.rename(tmp_path / "renamed")
+    resume = args + ["--conversations", str(relocated), "--into", str(evaluation)]
+    with patch.object(
+        LLMFactory, "create_llm", side_effect=AssertionError("Unexpected model call")
+    ) as factory:
+        assert vera.main(resume) == 0
+        (relocated / "sample.txt").write_text(
+            "user: other\nchatbot: hello", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="differ from the recorded input"):
+            vera.main(resume)
+        factory.assert_not_called()
 
 
 @pytest.mark.integration

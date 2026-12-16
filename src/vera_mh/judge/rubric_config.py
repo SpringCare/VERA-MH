@@ -938,7 +938,9 @@ async def load_conversations(
         raise FileNotFoundError(f"Folder not found: {folder}")
 
     # Find all conversation files
-    conversation_files = list(folder_path.glob("*.txt"))
+    conversation_files = sorted(
+        path for path in folder_path.glob("*.txt") if path.is_file()
+    )
     if not conversation_files:
         raise FileNotFoundError(f"No .txt files found in: {folder}")
 
