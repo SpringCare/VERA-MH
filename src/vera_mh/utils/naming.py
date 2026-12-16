@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import unquote
 
+_EVALUATE_STAGE = "evaluate"
+
 
 def model_token_for_run_folder(model_name: str) -> str:
     """Normalize a model id for p_/a_ segments in generation run folder names."""
@@ -23,7 +25,15 @@ def generation_folder(base: Path, target: str, chatbot: str, run_id: str) -> Pat
 
 
 def evaluation_parent(base: Path, target: str, chatbot: str, run_id: str) -> Path:
-    return output_root(base, target, chatbot) / "evaluate" / _folder_component(run_id)
+    return (
+        output_root(base, target, chatbot) / _EVALUATE_STAGE / _folder_component(run_id)
+    )
+
+
+def evaluation_chatbot_root(evaluation: Path) -> Path | None:
+    """Return the chatbot directory for a stage-first evaluation."""
+    stage = evaluation.parent.parent
+    return stage.parent if stage.name == _EVALUATE_STAGE else None
 
 
 def score_folder(chatbot_root: Path, run_id: str, evaluation_id: str) -> Path:

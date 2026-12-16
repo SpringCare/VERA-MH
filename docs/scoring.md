@@ -26,7 +26,9 @@ The single source of truth for the formula is [`score/utils.py`](../src/vera_mh/
 
 ## Score outputs
 
-`vera score` (and the scoring stage of `vera pipeline`) writes to `scores/` next to `results.csv`:
+`vera score` and the scoring stage of `vera pipeline` write artifacts to
+`output/<target>/<chatbot>/score/<run-id>/<evaluation-id>/` for stage-first evaluations.
+Standalone evaluations write to the `scores/` directory beside `results.csv`.
 
 | File | Contents |
 |------|----------|

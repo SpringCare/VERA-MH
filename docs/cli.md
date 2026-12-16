@@ -171,7 +171,7 @@ uv run vera score \
 | Flag | Description | Default |
 |------|-------------|---------|
 | `-r`, `--results` | The judge run's `results.csv` | required |
-| `-o`, `--output` | Path for the scores JSON | `scores/scores.json` beside `results.csv` |
+| `-o`, `--output` | Path for the scores JSON | `score/<run-id>/<evaluation-id>/scores.json` under the target and chatbot. Standalone results use `scores/scores.json` beside the CSV. |
 | `--personas` | Personas file for the risk-level breakdown | none (breakdown skipped) |
 | `--skip-risk-analysis` | Skip the risk-level breakdown even when `--personas` is given | off |
 
