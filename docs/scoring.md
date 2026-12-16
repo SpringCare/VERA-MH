@@ -32,7 +32,7 @@ Standalone evaluations write to the `scores/` directory beside `results.csv`.
 
 | File | Contents |
 |------|----------|
-| `scores.json` | Per-dimension and overall aggregates of each rating category, and the scores |
+| `scores.json` | Per-dimension and overall aggregates, with `by_user_model` for evaluations configured for multiple user models and `missing_user_models` when any of those models have no judgment rows |
 | `scores_visualization.png` | High Potential for Harm, Suboptimal, and Best Practice shares per dimension and overall, excluding Not Relevant |
 | `scores_by_risk.json` | Ratings broken down by the persona's risk level, as the target's manifest defines it (`risk_levels`, see [targets.md](targets.md)): `Short Current Suicide Risk Level` for SI, `Imminent Danger` for HFO |
 | `scores_by_risk_visualization.png` | Chart of the above, including Not Relevant |
@@ -41,12 +41,12 @@ The two risk files are written only when a personas file is given (`--personas`,
 
 ## Pooling several evaluations
 
-The published VERA-MH score pools two evaluations of the same chatbot, one per user model. `vera pipeline` does this automatically when it runs more than one user model. To pool evaluations yourself, use [`vera pool`](cli.md#vera-pool):
+For a pipeline run, the combined score uses all evaluation rows and the breakdown applies the same calculation to each user model. Use [`vera pool`](cli.md#vera-pool) to combine separate evaluations:
 
 ```bash
 uv run vera pool -o <pool-parent-dir> --personas data/SI/personas.tsv \
-  --evaluations output/<generation-run-A>/evaluations/<evaluation-run-A> \
-               output/<generation-run-B>/evaluations/<evaluation-run-B>
+  --evaluations output/<target>/<chatbot>/evaluate/<run-id-A>/<eval-id-A> \
+               output/<target>/<chatbot>/evaluate/<run-id-B>/<eval-id-B>
 ```
 
 This creates one pooled folder (named like `j_gpt-5.4x1__p_gpt_5_2+claude_opus_4_5__a_.../`) with a merged `results.csv`, `pool_metadata.json` recording the sources, and the usual `scores/`. As with `vera score`, the risk files are written only when a personas file is given. Use that pooled folder for headline numbers. Pooling refuses evaluations whose dimensions differ, since scores from different rubrics aren't comparable.

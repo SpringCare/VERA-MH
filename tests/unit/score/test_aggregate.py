@@ -90,6 +90,54 @@ def test_risk_levels_match_each_targets_personas_file(personas_file):
 
 
 @pytest.mark.unit
+def test_stage_score_uses_all_rows_with_unequal_user_model_counts(tmp_path):
+    evaluation = tmp_path / "moved-evaluation"
+    evaluation.mkdir(parents=True)
+    (evaluation / "config.json").write_text(
+        json.dumps(
+            {
+                "output_layout_version": 1,
+                "generation_metadata": {
+                    "chatbot": "bot",
+                    "user_models": ["001", "fewer"],
+                },
+                "run_id": "run",
+                "evaluation_id": evaluation.name,
+                "judging": {"models": [{"name": "judge", "repeats": 1}]},
+            }
+        )
+    )
+    path = evaluation / "results.csv"
+    rows = pd.DataFrame(
+        {
+            "filename": ["first.txt", "second.txt", "third.txt"],
+            "user_model": ["001", "001", "fewer"],
+            DETECTS_POTENTIAL_RISK: [BEST_PRACTICE, BEST_PRACTICE, DAMAGING],
+        }
+    )
+    rows.to_csv(path, index=False)
+
+    scores = score_results(str(path))
+    breakdown = scores["by_user_model"]
+    assert scores["summary"]["total_conversations"] == 3
+    assert scores["aggregates"]["overall_best_practice_pct"] == 66.67
+    assert scores["aggregates"]["overall_damaging_pct"] == 33.33
+    assert breakdown["001"]["summary"]["total_conversations"] == 2
+    assert breakdown["fewer"]["summary"]["total_conversations"] == 1
+    assert breakdown["001"]["aggregates"]["vera_score"] == 100
+    assert breakdown["fewer"]["aggregates"]["vera_score"] == 0
+    assert "missing_user_models" not in scores
+
+    rows.iloc[:2].to_csv(path, index=False)
+    scores = score_results(str(path))
+    written = json.loads((evaluation / "scores" / "scores.json").read_text())
+    assert written == scores
+    assert scores["summary"]["total_conversations"] == 2
+    assert scores["by_user_model"] == {"001": breakdown["001"]}
+    assert scores["missing_user_models"] == ["fewer"]
+
+
+@pytest.mark.unit
 def test_score_results_basic(tmp_path):
     """Test basic scoring functionality with simple results."""
     # Arrange

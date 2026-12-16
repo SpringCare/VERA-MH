@@ -200,7 +200,7 @@ The config section is `pooling` with the same four fields (`evaluations`, `outpu
 
 ## `vera pipeline`
 
-Runs generate, judge, and score in sequence, then pools the evaluations when there is more than one user model. Its flag form accepts only the three model roles and the target:
+Runs generation, judging, and scoring in sequence under one run ID. Its flag form accepts only the three model roles and the target:
 
 ```bash
 uv run vera pipeline \
@@ -221,7 +221,11 @@ uv run vera pipeline \
 
 Anything stage-specific—output directory, concurrency, turns, the scoring personas file—comes from `--config`, because a flag like `--max-concurrent` would mean different things to generation and judging. A pipeline config has `generation`, `judging`, and `scoring` sections, and omits `judging.conversations` because generation supplies it. The flag form skips the risk-level breakdown; set `scoring.personas` in a config to get it.
 
-Each user model produces its own generation and evaluation run. With two or more, the command then pools them with [`vera pool`](#vera-pool)'s logic and prints the pooled folder as the headline score; it is written under `generation.output` and uses the `scoring` section's `personas` and `skip_risk_analysis`. How the command resolves its input is explained in [pipeline.md](pipeline.md).
+All user models share one generation, evaluation, and score. The pipeline prints the absolute
+directories for all three. For a multi-model evaluation, `scores.json` includes
+`by_user_model` scores for models with judgment rows and lists models with no rows
+in `missing_user_models`. Use `vera pool` to combine separate evaluations. See
+[pipeline input resolution](pipeline.md).
 
 ## Continuing an interrupted run: `--into`
 

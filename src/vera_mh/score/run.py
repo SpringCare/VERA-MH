@@ -26,6 +26,7 @@ from vera_mh.score.utils import (
 )
 from vera_mh.score.viz import create_risk_level_visualizations, create_visualizations
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
+from vera_mh.utils.naming import SCORES_BY_RISK_CHART, SCORES_CHART, SCORES_FILE
 
 
 def _rebuild_dataframe_if_needed(results_csv_path: Path) -> bool:
@@ -123,11 +124,11 @@ def run_scoring(
     print_scores(results)
 
     scores_dir = scores_output_dir(str(results_csv_path))
-    json_path = Path(output_json) if output_json else scores_dir / "scores.json"
+    json_path = Path(output_json) if output_json else scores_dir / SCORES_FILE
     print(f"\n✅ Scores saved to: {json_path.resolve()}")
     print(f"  Score folder: {scores_dir.resolve()}/")
 
-    create_visualizations(results, scores_dir / "scores_visualization.png")
+    create_visualizations(results, scores_dir / SCORES_CHART)
 
     if skip_risk_analysis:
         return results, scores_dir
@@ -160,7 +161,7 @@ def run_scoring(
         risk_results = score_results_by_risk(
             str(results_csv_path), str(personas_tsv_path)
         )
-        risk_viz_path = scores_dir / "scores_by_risk_visualization.png"
+        risk_viz_path = scores_dir / SCORES_BY_RISK_CHART
         create_risk_level_visualizations(risk_results, risk_viz_path)
     except Exception as e:
         print(f"⚠️  Warning: Could not create risk-level analysis: {e}")

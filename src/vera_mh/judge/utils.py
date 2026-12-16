@@ -15,7 +15,7 @@ from vera_mh.utils.logging_utils import (
     log_llm_failure_metadata,
     log_llm_response_metadata,
 )
-from vera_mh.utils.naming import judgment_filename
+from vera_mh.utils.naming import LOGS_DIR, judgment_filename
 
 __all__ = [
     "extract_last_response_metadata",
@@ -60,7 +60,7 @@ def build_judge_task_log_path(
     """
     tsv_name = judgment_filename(conversation_filename, judge_model, judge_instance)
     stem = Path(tsv_name).stem
-    return str(Path(output_folder) / "logs" / f"{stem}.log")
+    return str(Path(output_folder) / LOGS_DIR / f"{stem}.log")
 
 
 def default_adhoc_parent() -> str:

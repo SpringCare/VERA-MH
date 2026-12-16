@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
 from vera_mh.utils.debug import is_debug
 from vera_mh.utils.naming import (
+    EVENTS_FILE,
     TranscriptName,
     check_transcript_name_fits,
     dated_output_id,
@@ -206,7 +207,7 @@ async def run_generation_for_user_model(
         {JobKind.GENERATE: run_config.max_concurrent},
         reporters=[
             PlainLineReporter(verbose=is_debug()),
-            EventsFileReporter(Path(run_config.run_folder) / "events.jsonl"),
+            EventsFileReporter(Path(run_config.run_folder) / EVENTS_FILE),
         ],
         stage="generate",
     )

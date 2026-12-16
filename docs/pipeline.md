@@ -1,11 +1,9 @@
 # How `vera pipeline` resolves its input
 
 `vera pipeline` runs generation, then judging, then scoring, feeding each
-stage's output into the next, and with more than one user model it ends by
-pooling the per-model evaluations into the headline score. That one property—the stages are
-chained—makes its input different from every other command's, and this
-document explains the difference, because it looks like a schema
-inconsistency when you meet it in the code or in a config file.
+stage's output into the next. All user models share one run ID, evaluation, and
+combined score. The later stages take the artifacts produced by the earlier
+ones, so those paths are absent from the pipeline's input config.
 
 For what the command is and how to run it, see
 [`vera_cli/README.md`](../src/vera_mh/vera_cli/README.md) and
@@ -26,8 +24,8 @@ A single-stage command is given everything it needs:
 For a pipeline, the two bold values are produced *by the run itself*:
 
 ```
-generate ──▶ <run>/conversations ──▶ judge ──▶ <evaluation>/results.csv ──▶ score
-                                                    (one per user model) ──▶ pool
+generate ──▶ generate/<run-id>/ ──▶ judge ──▶ evaluate/<run-id>/<eval-id>/results.csv
+                                             ──▶ score/<run-id>/<eval-id>/
 ```
 
 Nobody can state `judging.conversations` before the pipeline starts, because
