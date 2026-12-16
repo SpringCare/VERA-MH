@@ -171,7 +171,7 @@ uv run vera score \
 | Flag | Description | Default |
 |------|-------------|---------|
 | `-r`, `--results` | The judge run's `results.csv` | required |
-| `-o`, `--output` | Path for the scores JSON | `scores/scores.json` beside `results.csv` |
+| `-o`, `--output` | Path for the scores JSON | `score/<run-id>/<evaluation-id>/scores.json` under the target and chatbot. Standalone results use `scores/scores.json` beside the CSV. |
 | `--personas` | Personas file for the risk-level breakdown | none (breakdown skipped) |
 | `--skip-risk-analysis` | Skip the risk-level breakdown even when `--personas` is given | off |
 
@@ -282,7 +282,8 @@ Generated runs and their evaluations share the run ID under a target and chatbot
 output/<target>/<chatbot>/
   generate/<run-id>/                # config.json, events.jsonl
     <user-model>/                   # name-first transcripts and logs
-  evaluate/<run-id>/<evaluation-id>/ # judgments, answers, results.csv and scores/
+  evaluate/<run-id>/<evaluation-id>/ # judgments, answers and results.csv
+  score/<run-id>/<evaluation-id>/    # score JSON and charts
 ```
 
 Pass the generation run folder or its user-model subfolder to `vera judge --conversations`.

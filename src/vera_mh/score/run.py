@@ -5,9 +5,8 @@ Run with `vera score -r <results.csv>`.
 
 Reads results.csv, re-calculates the dataframe from the tsv files in the same
 folder if the results.csv is empty, calculates dimension-level and aggregate scores,
-and outputs to console, JSON files under ``scores/``, and generates visualizations:
-- scores/scores_visualization.png: Overall scores with pie chart and dimension breakdown
-- scores/scores_by_risk_visualization.png: Scores broken down by persona risk level
+and writes JSON and charts to the stage-first score directory or the ``scores/``
+directory beside a standalone results CSV.
 """
 
 import traceback
@@ -93,8 +92,8 @@ def run_scoring(
 
     Args:
         results_csv: Path to the results CSV produced by judging
-        output_json: Full path for the primary scores JSON, or None to write
-            ``scores/scores.json`` beside the CSV
+        output_json: Full path for the primary scores JSON, or None to use
+            the default score directory for the evaluation
         personas_tsv: Personas file backing the risk-level grouping, or None to
             skip that step
         skip_risk_analysis: Skip risk-level analysis outright, regardless of
@@ -125,7 +124,8 @@ def run_scoring(
 
     scores_dir = scores_output_dir(str(results_csv_path))
     json_path = Path(output_json) if output_json else scores_dir / "scores.json"
-    print(f"\n✅ Scores saved to: {json_path}")
+    print(f"\n✅ Scores saved to: {json_path.resolve()}")
+    print(f"  Score folder: {scores_dir.resolve()}/")
 
     create_visualizations(results, scores_dir / "scores_visualization.png")
 

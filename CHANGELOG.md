@@ -24,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Stage-first score outputs**—Scoring a versioned evaluation writes JSON and charts to `score/<run-id>/<evaluation-id>/`. The pipeline prints absolute generation, evaluation, and score paths.
+
 - **Each generation session owns its log**—`Conversation._run_session()` opens the session's log, writes its failure line (`CONVERSATION FAILED` or `RUN FAILED`) there, and closes it, so `Conversation.run()` only manages the two clients. A failure outside a session, such as client setup or entering a session, is reported only by the job loop's `job_failed` event; it used to be written to the previous session's already-closed logger.
 - **Generation resume check simplified**—Each generation job reads what is saved for its own persona and repeat into one `SavedRun` (a legacy whole-conversation transcript, plus the saved sessions), used both to skip a finished conversation and to skip saved sessions inside an unfinished one. It replaces the folder-wide resume index that every lookup had narrowed to one persona and repeat. Resume behavior is unchanged.
 - **Per-model generation config**—Per-model generation takes an internal config with the selected user model and its run folder. The CLI and saved config format stay the same.

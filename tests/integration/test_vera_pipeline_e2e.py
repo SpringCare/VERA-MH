@@ -164,7 +164,15 @@ def test_pipeline_runs_end_to_end_with_mocked_llms(
     assert rows
     assert {row["judge_model"] for row in rows} == {"mock-judge"}
 
-    scores = json.loads((evaluation / "scores" / "scores.json").read_text())
+    scores = json.loads(
+        (
+            evaluation.parents[2]
+            / "score"
+            / evaluation.parent.name
+            / evaluation.name
+            / "scores.json"
+        ).read_text()
+    )
     assert "vera_score" in scores["aggregates"]
 
     # Scoring needs only the evaluation after it is moved out of the run tree.
@@ -208,6 +216,64 @@ def test_external_evaluation_with_evaluate_in_destination(
     with (evaluation / "results.csv").open(newline="", encoding="utf-8") as file:
         assert {row["run_id"] for row in csv.DictReader(file)} == {"external-input"}
     assert vera.main(["score", "-r", str(evaluation / "results.csv")]) == 0
+    assert (evaluation / "scores" / "scores.json").is_file()
+
+
+@pytest.mark.integration
+def test_standalone_judging_reuses_generation_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    output = tmp_path / "output"
+    config = _config(
+        output,
+        chatbot="mock-bot",
+        user_models=["mock-user"],
+        judge_models=["mock-judge"],
+    )
+    generation_config = tmp_path / "generation.json"
+    generation_config.write_text(
+        json.dumps(
+            {
+                "generation": config["generation"],
+                "target": config["target"],
+            }
+        )
+    )
+    pipeline_config = tmp_path / "pipeline.json"
+    pipeline_config.write_text(json.dumps(config))
+    chatbot = output / "SI" / "mock-bot"
+
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        assert (
+            vera.main(["generate", "--config", str(generation_config), "--sample", "1"])
+            == 0
+        )
+        (test_run,) = (chatbot / "generate").iterdir()
+        args = [
+            "judge",
+            "--conversations",
+            str(test_run),
+            "--target",
+            "SI",
+            "-j",
+            "mock-judge",
+        ]
+        assert vera.main(args) == 0
+        assert vera.main(args) == 0
+        assert len(list((chatbot / "evaluate" / test_run.name).iterdir())) == 2
+        assert not (chatbot / "score" / test_run.name).exists()
+        assert (
+            vera.main(["pipeline", "--config", str(pipeline_config), "--sample", "1"])
+            == 0
+        )
+
+    (full_run,) = set((chatbot / "generate").iterdir()) - {test_run}
+    (evaluation,) = (chatbot / "evaluate" / full_run.name).iterdir()
+    scores = chatbot / "score" / full_run.name / evaluation.name
+    stdout = capsys.readouterr().out
+    assert all(str(path.resolve()) in stdout for path in (full_run, evaluation, scores))
+    assert (scores / "scores.json").is_file()
 
 
 @pytest.mark.integration
@@ -300,7 +366,15 @@ def test_pipeline_runs_end_to_end_on_cheap_models(
             judges = {row["judge_model"] for row in csv.DictReader(f)}
         assert judges == set(JUDGE_MODELS)
 
-        scores = json.loads((evaluation / "scores" / "scores.json").read_text())
+        scores = json.loads(
+            (
+                evaluation.parents[2]
+                / "score"
+                / evaluation.parent.name
+                / evaluation.name
+                / "scores.json"
+            ).read_text()
+        )
         assert "vera_score" in scores["aggregates"]
 
     # The headline number: both evaluations pooled into one folder.
