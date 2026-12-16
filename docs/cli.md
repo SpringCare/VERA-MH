@@ -50,7 +50,7 @@ A few **invocation controls** describe how to run, not what the run is, so they 
 
 | Flag | Meaning |
 |------|---------|
-| `--sample N` | Debug cap: load only N personas per file (`generate`, `pipeline`) or judge only N conversations (`judge`) |
+| `--sample N` | Debug cap. `generate` and `pipeline` load up to N personas per file. `judge` judges up to N conversations per user model in a generated run, or up to N total for external transcripts. |
 | `-d`, `--debug` | Debug logging |
 | `--print` | Print the fully resolved invocation (as a `VERA_RUN_CONFIG=...` command) and exit without running anything |
 | `--into <folder>` | Continue an existing run (`generate`, `judge`); see [below](#continuing-an-interrupted-run---into) |
