@@ -92,10 +92,10 @@ A difference in an input doesn't stop the run, so every differing input is liste
 uv run python -m tests.safe_changes.full_run check tests/fixtures/full_run/saved tests/fixtures/full_run/expected
 
 # Check the full 200, locally
-uv run python -m tests.safe_changes.full_run check output output/full_run_expected
+uv run python -m tests.safe_changes.full_run check output/full_run_saved output/full_run_expected
 ```
 
-Run the full check before merging a change to how runs work. The full saved run (the `p_*` folders and the pooled `j_*`) and its `inputs/` and `full_run_expected/` live in the gitignored `output/`.
+Run the full check before merging a change to how runs work. The full saved run (the `p_*` folders, the pooled `j_*`, and `inputs/`) lives in the gitignored `output/full_run_saved/`, and its expected outputs in `output/full_run_expected/`. Keep the saved run in a folder of its own: the check reads every `p_*` folder in the folder it is given, so another run beside it fails the check.
 
 ## When a check fails
 
