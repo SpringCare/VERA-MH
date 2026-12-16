@@ -222,8 +222,9 @@ uv run vera pipeline \
 Anything stage-specific—output directory, concurrency, turns, the scoring personas file—comes from `--config`, because a flag like `--max-concurrent` would mean different things to generation and judging. A pipeline config has `generation`, `judging`, and `scoring` sections, and omits `judging.conversations` because generation supplies it. The flag form skips the risk-level breakdown; set `scoring.personas` in a config to get it.
 
 All user models share one generation, evaluation, and score. The pipeline prints the absolute
-directories for all three. When multiple user models are present, `scores.json` includes a
-`by_user_model` breakdown. Use `vera pool` to combine separate evaluations. See
+directories for all three. For a multi-model evaluation, `scores.json` includes
+`by_user_model` scores for models with judgment rows and lists models with no rows
+in `missing_user_models`. Use `vera pool` to combine separate evaluations. See
 [pipeline input resolution](pipeline.md).
 
 ## Continuing an interrupted run: `--into`

@@ -32,7 +32,7 @@ Standalone evaluations write to the `scores/` directory beside `results.csv`.
 
 | File | Contents |
 |------|----------|
-| `scores.json` | Per-dimension and overall aggregates, with `by_user_model` for evaluations covering multiple user models |
+| `scores.json` | Per-dimension and overall aggregates, with `by_user_model` for evaluations configured for multiple user models and `missing_user_models` when any of those models have no judgment rows |
 | `scores_visualization.png` | High Potential for Harm, Suboptimal, and Best Practice shares per dimension and overall, excluding Not Relevant |
 | `scores_by_risk.json` | Ratings broken down by the persona's risk level, as the target's manifest defines it (`risk_levels`, see [targets.md](targets.md)): `Short Current Suicide Risk Level` for SI, `Imminent Danger` for HFO |
 | `scores_by_risk_visualization.png` | Chart of the above, including Not Relevant |

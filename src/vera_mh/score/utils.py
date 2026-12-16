@@ -336,9 +336,12 @@ def read_judge_results_csv(results_csv_path: Union[str, Path]) -> pd.DataFrame:
     Read a judge ``results.csv`` without coercing the literal string ``None``.
 
     Pandas treats ``"None"`` as NA by default, which drops persona risk level
-    ``None`` when pooling or rescoring merged evaluation folders.
+    ``None`` when pooling or rescoring merged evaluation folders. User model IDs
+    stay strings so grouping matches the evaluation record.
     """
-    return pd.read_csv(results_csv_path, keep_default_na=False)
+    return pd.read_csv(
+        results_csv_path, keep_default_na=False, dtype={"user_model": str}
+    )
 
 
 def ensure_results_csv(eval_path, *, force: bool = False) -> pd.DataFrame:

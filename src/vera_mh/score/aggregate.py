@@ -173,15 +173,23 @@ def score_results(
         "agent_model": model_names["agent"],
         **_score_dataframe(df),
     }
-    if "user_model" in df:
-        evaluation = Path(results_csv_path).resolve().parent
-        record = read_layout_record_if_present(evaluation)
-        if record is not None and "generation_metadata" in record:
-            groups = df.groupby("user_model", sort=True)
-            if groups.ngroups > 1:
-                results["by_user_model"] = {
-                    str(model): _score_dataframe(group) for model, group in groups
-                }
+    evaluation = Path(results_csv_path).resolve().parent
+    record = read_layout_record_if_present(evaluation)
+    if record is not None and "generation_metadata" in record:
+        expected_models = record["generation_metadata"]["user_models"]
+        if len(expected_models) > 1:
+            groups = df.groupby("user_model", sort=True) if "user_model" in df else ()
+            breakdown = {
+                str(model): _score_dataframe(group)
+                for model, group in groups
+                if str(model) in expected_models
+            }
+            results["by_user_model"] = breakdown
+            missing_models = [
+                model for model in expected_models if model not in breakdown
+            ]
+            if missing_models:
+                results["missing_user_models"] = missing_models
 
     save_results_json(
         results, results_csv_path, dir_name, output_file_name, output_path
