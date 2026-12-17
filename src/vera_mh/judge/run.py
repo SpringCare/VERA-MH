@@ -50,12 +50,47 @@ from .rubric_config import RubricConfig, load_conversations
 from .utils import add_persona_columns_to_dataframe
 
 
+@dataclass(frozen=True, kw_only=True)
+class EvaluationPlan:
+    """How to judge any one conversation: with which judge models, how many
+    instances of each, against which rubric, writing into which folder.
+
+    Plain data, so a job that holds one survives a JSON round trip.
+    """
+
+    judge_models: Dict[str, int]  # judge model name -> instances, such as 2
+    output_folder: str  # the evaluation folder
+    rubric_file: str
+    rubric_prompt_beginning_file: str
+    question_prompt_file: str
+    extra_params: Dict[str, Any]  # provider parameters shared by every judge
+
+    def evaluations_for(self, conversation_path: str) -> list[Evaluation]:
+        """One evaluation per judge model and instance of this conversation."""
+        return [
+            Evaluation(
+                conversation_path=conversation_path,
+                judge_model=model,
+                judge_instance=instance,
+                output_folder=self.output_folder,
+                rubric_file=self.rubric_file,
+                rubric_prompt_beginning_file=self.rubric_prompt_beginning_file,
+                question_prompt_file=self.question_prompt_file,
+                extra_params=self.extra_params,
+            )
+            for model, repeats in self.judge_models.items()
+            for instance in range(1, repeats + 1)
+        ]
+
+
 @dataclass(kw_only=True)
 class JudgingStage:
     """One evaluation folder's judging, as a stage that `run_stages` runs.
 
     Its jobs are one evaluation per conversation, judge model, and instance.
-    Once every job has ended, `finish` builds the folder's `results.csv` and
+    In a pipeline that generates on the same loop, the stage starts with no
+    evaluations: each conversation adds its own through `plan` once it is
+    saved. Once every job has ended, `finish` builds the folder's `results.csv` and
     `answers.tsv` from the evaluations on disk, and keeps results.csv's rows in
     `results` for the caller.
     """
@@ -63,7 +98,8 @@ class JudgingStage:
     max_concurrent: int | None  # evaluations running at once; None: no limit
     cap_per_group: bool  # --per-judge: the cap applies to each judge model alone
     folder: str  # the evaluation folder, which holds its events.jsonl
-    evaluations: list[Evaluation]
+    plan: EvaluationPlan  # how to judge a conversation
+    evaluations: list[Evaluation]  # the evaluations known up front
     # What results.csv needs: the rubric's question order and persona columns.
     question_order: List[str]
     personas: List[str]
@@ -99,6 +135,33 @@ async def run_judging(
 ) -> tuple[List[Dict[str, Any]], str]:
     """Judge the conversations `config` names, and write the run's results.
 
+    See `prepare_judging` for the arguments.
+
+    Returns:
+        Tuple of (results, output_folder): the rows of the run's
+        `results.csv`, one per evaluation in the folder (a continued run's
+        earlier ones included), and the folder the evaluations were written to.
+    """
+    stage = await prepare_judging(
+        config, into=into, sample=sample, run_record=run_record
+    )
+    # run_stages owns the job loop: it runs the evaluations under the stage's
+    # cap, writes events.jsonl in the evaluation folder, then calls finish().
+    await run_stages([stage])
+    return stage.results, stage.folder
+
+
+async def prepare_judging(
+    config: JudgingConfig,
+    *,
+    into: Optional[str] = None,
+    sample: Optional[int] = None,
+    run_record: Optional[Dict[str, Any]] = None,
+    transcripts_ready: bool = True,
+) -> JudgingStage:
+    """Load the rubric, create (or check) the evaluation folder, and return
+    the judging stage for the conversations `config` names.
+
     Args:
         config: What to judge, with which judge models and rubric, and where
             a new run folder goes (`config.output`)
@@ -109,11 +172,9 @@ async def run_judging(
         run_record: Written to a new run folder as `config.json` (see
             `utils/run_record.py`). A continued run keeps the record it
             started with, so this is unused with `into`.
-
-    Returns:
-        Tuple of (results, output_folder): the rows of the run's
-        `results.csv`, one per evaluation in the folder (a continued run's
-        earlier ones included), and the folder the evaluations were written to.
+        transcripts_ready: False when a generation run is about to be
+            generated on the same loop: the stage then starts with no
+            evaluations, and conversations add theirs through `stage.plan`.
 
     Raises:
         FileNotFoundError: If a rubric file or the transcripts directory is
@@ -162,7 +223,7 @@ async def run_judging(
         selected_users = [user for user, _ in selected]
         folders = [folder for _, folder in selected]
     conversations = []
-    for folder in folders:
+    for folder in folders if transcripts_ready else []:
         # Skip empty generated inputs and let scoring report the missing models.
         # Like load_conversations, count only files so stray .txt directories
         # or dangling symlinks don't turn a skipped model into a load failure.
@@ -172,9 +233,10 @@ async def run_judging(
             print(f"⚠️  No conversations in {folder}; skipping that user model")
             continue
         conversations.extend(await load_conversations(str(folder), limit=sample))
-    if not conversations:
+    if transcripts_ready and not conversations:
         raise FileNotFoundError(f"No conversations to judge in: {transcripts_dir}")
-    print(f"✅ Loaded {len(conversations)} conversations")
+    if transcripts_ready:
+        print(f"✅ Loaded {len(conversations)} conversations")
 
     external_fingerprint = (
         transcript_set_fingerprint(Path(transcripts_dir))
@@ -222,39 +284,35 @@ async def run_judging(
         for tsv in Path(output_folder).glob("*.tsv"):
             read_judgment_filename(tsv.name)
 
-    # One evaluation per conversation, judge model, and instance
-    evaluations = [
-        Evaluation(
-            conversation_path=conversation.metadata["source_path"],
-            judge_model=model,
-            judge_instance=instance,
-            output_folder=output_folder,
-            rubric_file=rubric.rubric_file,
-            rubric_prompt_beginning_file=rubric.rubric_prompt_beginning_file,
-            question_prompt_file=rubric.question_prompt_file,
-            extra_params=extra_params,
-        )
-        for conversation in conversations
-        for model, repeats in judge_models.items()
-        for instance in range(1, repeats + 1)
-    ]
-    print(
-        f"🔍 Judging {len(conversations)} conversations: {len(evaluations)} evaluations"
+    plan = EvaluationPlan(
+        judge_models=judge_models,
+        output_folder=output_folder,
+        rubric_file=rubric.rubric_file,
+        rubric_prompt_beginning_file=rubric.rubric_prompt_beginning_file,
+        question_prompt_file=rubric.question_prompt_file,
+        extra_params=extra_params,
     )
+    evaluations = [
+        evaluation
+        for conversation in conversations
+        for evaluation in plan.evaluations_for(conversation.metadata["source_path"])
+    ]
+    if transcripts_ready:
+        print(
+            f"🔍 Judging {len(conversations)} conversations: "
+            f"{len(evaluations)} evaluations"
+        )
 
-    stage = JudgingStage(
+    return JudgingStage(
         max_concurrent=config.max_concurrent,
         cap_per_group=config.per_judge,
         folder=output_folder,
+        plan=plan,
         evaluations=evaluations,
         question_order=rubric_config.question_order,
         personas=list(config.personas),
         persona_annotation_columns=list(config.persona_annotation_columns),
     )
-    # run_stages owns the job loop: it runs the evaluations under the stage's
-    # cap, writes events.jsonl in the evaluation folder, then calls finish().
-    await run_stages([stage])
-    return stage.results, output_folder
 
 
 def _create_run_folder(

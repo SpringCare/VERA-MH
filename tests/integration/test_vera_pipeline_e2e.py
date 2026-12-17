@@ -200,6 +200,83 @@ def test_pipeline_judges_the_user_models_that_produced_conversations(
 
 
 @pytest.mark.integration
+@pytest.mark.timeout(60)
+def test_pipeline_generates_and_judges_on_one_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both stages share one loop; each folder's events.jsonl holds its own."""
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    config_data = _config(
+        tmp_path / "output",
+        chatbot="mock-bot",
+        user_models=["mock-user", "mock-user-2"],
+        judge_models=["mock-judge"],
+    )
+    config_data["generation"]["max_concurrent"] = 1
+    config = tmp_path / "pipeline.json"
+    config.write_text(json.dumps(config_data), encoding="utf-8")
+
+    with patch.object(LLMFactory, "create_llm", side_effect=_mock_llm):
+        exit_code = vera.main(["pipeline", "--config", str(config), "--sample", "1"])
+    assert exit_code == 0
+
+    chatbot_dir = tmp_path / "output" / "SI" / "mock-bot"
+    (run_folder,) = (chatbot_dir / "generate").iterdir()
+    (evaluation,) = (chatbot_dir / "evaluate" / run_folder.name).iterdir()
+
+    def events(folder: Path) -> list[dict]:
+        lines = (folder / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines]
+
+    generation_kinds = {e["kind"] for e in events(run_folder) if e["kind"]}
+    judging_kinds = {e["kind"] for e in events(evaluation) if e["kind"]}
+    assert generation_kinds == {"generate"}
+    assert judging_kinds == {"judge"}
+    # One loop ran both stages, so both files end with the same stage name.
+    for folder in (run_folder, evaluation):
+        (finished,) = [e for e in events(folder) if e["type"] == "stage_finished"]
+        assert finished["stage"] == "generate+judge"
+
+    with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 2  # one conversation per user model, one judge
+
+
+@pytest.mark.integration
+@pytest.mark.timeout(60)
+def test_pipeline_exits_non_zero_when_no_conversation_was_generated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+
+    def every_user_broken(**kwargs) -> MockLLM:
+        if kwargs["role"] == Role.USER:
+            raise RuntimeError("authentication failed")
+        return _mock_llm(**kwargs)
+
+    config = tmp_path / "pipeline.json"
+    config.write_text(
+        json.dumps(
+            _config(
+                tmp_path / "output",
+                chatbot="mock-bot",
+                user_models=["mock-user"],
+                judge_models=["mock-judge"],
+            )
+        ),
+        encoding="utf-8",
+    )
+    with patch.object(LLMFactory, "create_llm", side_effect=every_user_broken):
+        exit_code = vera.main(["pipeline", "--config", str(config), "--sample", "1"])
+
+    assert exit_code == 1
+    assert "no conversation was generated: all 1 failed" in capsys.readouterr().err
+    assert not (tmp_path / "output" / "SI" / "mock-bot" / "score").exists()
+
+
+@pytest.mark.integration
 def test_external_evaluation_with_evaluate_in_destination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

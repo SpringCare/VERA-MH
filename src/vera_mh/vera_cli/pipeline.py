@@ -53,10 +53,17 @@ import dataclasses
 from pathlib import Path
 from typing import Any
 
-from vera_mh.judge import run_judging
+from vera_mh.generate.run import (
+    check_some_conversation_generated,
+    prepare_generation,
+    print_generation_summary,
+)
+from vera_mh.judge.run import prepare_judging
+from vera_mh.pipeline import generate_and_judge
 from vera_mh.score import run_scoring
 from vera_mh.utils.config_schema import (
     InvocationConfig,
+    JudgingConfig,
     JudgingSpec,
     RubricFiles,
     RunConfig,
@@ -316,11 +323,9 @@ def _rubric_from_config(judging: dict[str, Any], target: object) -> RubricFiles:
 
 
 async def _execute(runs: list[PipelineRun]) -> None:
-    """Feed each generation run into one evaluation and one score."""
+    """Generate, judge, and score each run, one run after another."""
     for pipeline_run in runs:
-        run_folders = await generate_command._execute([pipeline_run.generation])
-        for run_folder in run_folders:
-            await _judge_and_score(pipeline_run, run_folder)
+        await _generate_judge_and_score(pipeline_run)
 
 
 def _persona_annotation(generation_run: RunConfig) -> tuple[list[str], list[str]]:
@@ -343,25 +348,42 @@ def _persona_annotation(generation_run: RunConfig) -> tuple[list[str], list[str]
     return personas, list(load_target(manifest).persona_annotation_columns)
 
 
-async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
-    """Judge one generated run folder, score it, and say where it landed."""
-    personas, annotation_columns = _persona_annotation(pipeline_run.generation)
-    judging = dataclasses.replace(
-        pipeline_run.judging,
-        personas=personas,
-        persona_annotation_columns=annotation_columns,
-    ).complete(
-        conversations=[run_folder],
-        output=str(generation_output_base(Path(run_folder))),
+async def _generate_judge_and_score(pipeline_run: PipelineRun) -> str:
+    """Generate and judge on one job loop, score the result, and say where
+    everything landed.
+
+    Judging starts as each conversation is saved (see `vera_mh/pipeline.py`).
+    The evaluation folder is created before generation starts, so it exists
+    even when every conversation fails; in that case this raises
+    `GenerationFailed` before scoring.
+    """
+    run_config = pipeline_run.generation
+    generation = run_config.generation
+    assert generation is not None  # generate.resolve_configs always sets it
+    into = run_config.invocation.into
+    generation_stage = prepare_generation(
+        generation,
+        max_personas=run_config.invocation.sample,
+        into=into,
+        # A continued run keeps the record it started with.
+        run_record=build_run_record(run_config) if into is None else None,
     )
-    _, evaluation_folder = await run_judging(
+    run_folder = generation_stage.folder
+
+    judging = _judging_config(pipeline_run, run_folder)
+    judging_stage = await prepare_judging(
         judging,
-        sample=pipeline_run.generation.invocation.sample,
         run_record=build_run_record(
-            RunConfig(invocation=pipeline_run.generation.invocation, judging=judging)
+            RunConfig(invocation=run_config.invocation, judging=judging)
         ),
+        transcripts_ready=False,
     )
 
+    outcomes = await generate_and_judge(generation_stage, judging_stage)
+    print_generation_summary(outcomes, run_folder)
+    check_some_conversation_generated(outcomes, run_folder)
+
+    evaluation_folder = judging_stage.folder
     scoring = pipeline_run.scoring.complete(
         results=str(Path(evaluation_folder) / RESULTS_FILE), output=None
     )
@@ -375,6 +397,20 @@ async def _judge_and_score(pipeline_run: PipelineRun, run_folder: str) -> str:
     print(f"Evaluation  {Path(evaluation_folder).resolve()}/")
     print(f"Scores      {score_dir.resolve()}/")
     return evaluation_folder
+
+
+def _judging_config(pipeline_run: PipelineRun, run_folder: str) -> JudgingConfig:
+    """The judging config for one generation run: its personas, and its
+    evaluation going next to the run, under the same output folder."""
+    personas, annotation_columns = _persona_annotation(pipeline_run.generation)
+    return dataclasses.replace(
+        pipeline_run.judging,
+        personas=personas,
+        persona_annotation_columns=annotation_columns,
+    ).complete(
+        conversations=[run_folder],
+        output=str(generation_output_base(Path(run_folder))),
+    )
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:

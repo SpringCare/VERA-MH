@@ -26,6 +26,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
+from vera_mh.generate.run import GenerationFailed
 from vera_mh.utils.config_schema import (
     InvocationConfig,
     ModelSpec,
@@ -435,8 +436,9 @@ def run_command(
 
     Resolution happens up front and completely, so bad input fails before any
     model is called or file written. `execute` may be async (generate, judge,
-    pipeline), in which case it is run to completion and the exit code is 0;
-    a sync `execute` (score, pool) returns the exit code itself.
+    pipeline), in which case it is run to completion and the exit code is 0,
+    or 1 when no conversation could be generated; a sync `execute` (score,
+    pool) returns the exit code itself.
 
     `echo` and `debug_of` default to a `RunConfig`'s; `pipeline` passes its
     own because a `PipelineRun` holds its invocation inside `generation`.
@@ -454,7 +456,13 @@ def run_command(
         (echo or print_resolved_config)(run)  # type: ignore[arg-type]
     result = execute(runs)
     if inspect.iscoroutine(result):
-        asyncio.run(result)
+        try:
+            asyncio.run(result)
+        except GenerationFailed as error:
+            # Every conversation failed: say so plainly and exit non-zero, so
+            # a script or CI job doesn't treat an empty run as a success.
+            print(f"vera: error: {error}", file=sys.stderr)
+            return 1
         return 0
     return result
 

@@ -1,7 +1,8 @@
 # How `vera pipeline` resolves its input
 
-`vera pipeline` runs generation, then judging, then scoring, feeding each
-stage's output into the next. All user models share one run ID, evaluation, and
+`vera pipeline` runs generation and judging on one job loop, then scoring.
+Each conversation is judged as soon as its transcripts are saved, while other
+conversations are still being generated. All user models share one run ID, evaluation, and
 combined score. The later stages take the artifacts produced by the earlier
 ones, so those paths are absent from the pipeline's input config.
 

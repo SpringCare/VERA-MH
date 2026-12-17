@@ -296,21 +296,19 @@ def test_pipeline_scores_one_evaluation_for_the_shared_generation(
 ) -> None:
     calls = []
 
-    async def fake_generate(run_configs):
-        assert len(run_configs[0].generation.user) == len(users)
-        return ["shared_run"]
+    async def fake_generate_judge_and_score(run):
+        calls.append(len(run.generation.generation.user))
 
-    async def fake_judge_and_score(run, run_folder):
-        calls.append(run_folder)
-
-    monkeypatch.setattr(pipeline.generate_command, "_execute", fake_generate)
-    monkeypatch.setattr(pipeline, "_judge_and_score", fake_judge_and_score)
+    monkeypatch.setattr(
+        pipeline, "_generate_judge_and_score", fake_generate_judge_and_score
+    )
     parser = vera.build_parser()
     args = parser.parse_args(
         ["pipeline", "-c", "bot", "-u", *users, "-j", "gpt-5.4", "--target", "SI"]
     )
     asyncio.run(pipeline._execute(pipeline.resolve_configs(args)))
-    assert calls == ["shared_run"]
+    # One generation, evaluation, and score, carrying every user model.
+    assert calls == [len(users)]
 
 
 def test_config_without_behavior_fields_gets_the_cli_defaults(

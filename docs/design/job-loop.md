@@ -118,27 +118,18 @@ Generation submits one `Conversation` for each persona and repeat. `Conversation
 
 ### The pipeline: one job list
 
-`vera pipeline` can make several runs at once: one per user model (`-u gpt-5.4 -u claude-sonnet-5` makes two runs, whose scores are then pooled), and one per target when there are several. Today it runs a generation pool for one run, then a judging pool for it, then the next run, then pools the results: one pool after another, with idle capacity in between. With the loop it becomes one loop for every run: every conversation of every run is submitted up front, and evaluations are submitted as conversations finish, each kind under its own cap.
+`vera pipeline` used to generate every conversation, then judge them all, with idle capacity in between. Now both stages share one loop: every conversation is submitted up front, and each conversation's evaluations join the queue as soon as it is saved, each kind under its own cap.
 
 ```python
-# vera_cli/pipeline.py, after creating every run root up front (run-lifecycle.md, step 5)
-loop = JobLoop({JobKind.GENERATE: generation_cap, JobKind.JUDGE: judging_cap},
-               reporters=reporters, stage="pipeline")
-for user_model in user_models:
-    for persona in personas:
-        for repeat in repeats:
-            loop.submit(Conversation(persona, repeat, session_types=config.sessions,
-                                     run_dir=run_dir_for(user_model), judges=judges))
-outcomes = await loop.run()
-for run_dir in run_dirs:
-    write_results_csv(evaluation_dir_for(run_dir))
-    score(evaluation_dir_for(run_dir))
-pool(run_dirs)
+# vera_cli/pipeline.py: create both run folders first, then run one loop
+generation = prepare_generation(config.generation, ...)        # run folder + Conversation jobs
+judging = await prepare_judging(config.judging, transcripts_ready=False)  # evaluation folder, rubric, no jobs yet
+outcomes = await generate_and_judge(generation, judging)       # vera_mh/pipeline.py
+check_some_conversation_generated(outcomes, generation.folder)  # every conversation failed: exit 1
+score(judging.folder)
 ```
 
-In the pipeline, a completed conversation hands on that conversation's `Evaluation` jobs as follow-ups (the `judges` field says which; `vera generate` leaves it empty). They wait for an evaluation slot, so the conversation is judged as soon as it exists, while other conversations are still being generated. Resume works through the same chain: if a run stopped after a conversation's last transcript but before its judging finished, its generation job is skipped as done, and its unfinished evaluations are reached and run. Every user model shares the same caps (decision 6), and the slowest persona no longer holds up the next model's start. Run-level steps (`results.csv`, scores, pooling) still wait for every job, because they need all the rows.
-
-What this needs: the judge's run folder and rubric must exist before generation starts, which the run-lifecycle order already gives (all run roots are created before any job runs).
+Generation and judging never import each other, so the link lives in `vera_mh/pipeline.py`: each `Conversation` is wrapped in a `JudgedConversation`, whose `follow_ups()` are one `Evaluation` per saved transcript, judge model, and instance (`EvaluationPlan.evaluations_for`). The loop asks for follow-ups only after a job succeeds or is skipped, and a conversation saves its transcripts only when every session succeeds, so a failed conversation queues nothing. Resume works through the same chain: a conversation already on disk is skipped as done and still hands on its evaluations, and the ones already judged are skipped in turn. Every user model shares the generation cap (decision 6). `results.csv` and the score still wait for every job, because they need all the rows.
 
 It also gives the pipeline the resume that `generate` and `judge` have. `vera pipeline` takes no `--into` today. With one job list fixed by the run's `config.json`, `vera pipeline --into <run>` reopens the run roots, skips every job that's done (decision 5), and then runs scoring and pooling as usual. The end summary and the Ctrl-C message of the terminal interface ([#271](https://github.com/SpringCare/VERA-MH/pull/271)) print this command.
 

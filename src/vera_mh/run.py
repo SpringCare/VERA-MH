@@ -67,10 +67,17 @@ async def run_stages(stages: Sequence[Stage]) -> list[Outcome]:
         raise ValueError(f"Two stages have the same job kind: {'+'.join(kinds)}")
 
     reporters: list[Reporter] = [PlainLineReporter(verbose=is_debug())]
-    # One `events.jsonl` per folder: two stages writing to the same folder
-    # would otherwise write every event to it twice.
-    folders = dict.fromkeys(Path(stage.folder) for stage in stages)
-    reporters += [EventsFileReporter(folder / EVENTS_FILE) for folder in folders]
+    # One `events.jsonl` per folder, holding the events of the stages that
+    # write there: the generation folder gets generation events, and the
+    # evaluation folder judging events. Two stages sharing a folder share one
+    # file, so no event is written twice.
+    kinds_by_folder: dict[Path, set[JobKind]] = {}
+    for stage in stages:
+        kinds_by_folder.setdefault(Path(stage.folder), set()).add(stage.kind)
+    reporters += [
+        EventsFileReporter(folder / EVENTS_FILE, kinds=kinds)
+        for folder, kinds in kinds_by_folder.items()
+    ]
     loop = JobLoop(
         {stage.kind: stage.max_concurrent for stage in stages},
         cap_per_group={stage.kind for stage in stages if stage.cap_per_group},

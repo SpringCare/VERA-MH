@@ -74,12 +74,13 @@ constraint-dependencies = [
 [tool.importlinter]
 root_packages = ["vera_mh"]
 
-# docs/architecture.md, Layer model: judging and scoring never import each other.
-# What both need lives in utils/.
+# docs/architecture.md, Layer model: generation, judging, and scoring never
+# import each other. What they share lives in utils/; what links them (the
+# pipeline) lives in vera_mh/pipeline.py and the CLI.
 [[tool.importlinter.contracts]]
-name = "judge and score are independent"
+name = "generate, judge, and score are independent"
 type = "independence"
-modules = ["vera_mh.judge", "vera_mh.score"]
+modules = ["vera_mh.generate", "vera_mh.judge", "vera_mh.score"]
 
 # Scoring is arithmetic over results.csv; it has no reason to load LLM clients.
 [[tool.importlinter.contracts]]
