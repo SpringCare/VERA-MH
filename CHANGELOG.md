@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Breaking / migration
 
+- **Multi-session conversations save all or nothing**—A conversation's session transcripts are written together, only after every session succeeds; a failed session leaves no transcripts for that conversation, only its logs. On `--into`, any saved transcript marks a conversation as done, and an unfinished one reruns from its first session instead of skipping saved sessions. Runs made before this change that hold only some of a conversation's sessions count as done on resume; regenerate them in a new run. Transcripts are now written under a `.tmp` name and renamed into place; a save that fails partway removes the transcripts it already renamed. See [src/vera_mh/generate/README.md](src/vera_mh/generate/README.md).
 - **Stage-first generation and evaluation**—New generated runs write to `output/<target>/<chatbot>/generate/<run-id>/<user-model>/`. Evaluations read the recorded run ID and write to `evaluate/<run-id>/<evaluation-id>/`; older generation layouts cannot be resumed. Run records now include `output_layout_version: 1` and the run ID. Evaluation records keep the model metadata needed to score or pool after relocation.
 
 - **Name-first transcripts**—Generated transcripts are named `<name>__r<repeat>__chatbot-<chatbot>__user-<user>__<target>__<run-id>.txt`, with `__s<index>__<type>` added for multi-session runs, in place of a random tag. The run ID is the run folder's timestamp plus a 12-character hash of its name. Only characters unsafe in filenames are percent-encoded, so non-ASCII names stay readable. Resume finds a conversation's transcripts by that exact name. Before any model call, `--into` refuses a run folder whose transcripts use the old names or another target, run, or model, and generation rejects persona names that differ only in case or would make a filename too long to leave room for session and judgment suffixes. See the [output layout design](docs/design/output-layout.md#transcript-filenames).
@@ -80,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation and development workflow
 
+- **Roadmap reorganized**—`docs/roadmap.md` now opens with what's left for 2.1, keeps only open items in the phases and backlog, and lists finished work in Completed as one line each with its PRs. `docs/architecture.md` shows the shipped `<target>/<chatbot>/{generate,evaluate,score}/` layout.
 - **Artifact names in one place**—The `scores/` folder, `results.csv`, `events.jsonl`, and the risk chart are referenced through the `vera_mh.utils.naming` constants (new: `SCORES_DIR`) instead of string literals. Outputs are unchanged.
 - **Full-run replay folder**—The full saved run now lives in `output/full_run_saved/`, apart from other local runs, which the check would otherwise read as part of it. See [docs/full-run-replay.md](docs/full-run-replay.md).
 - **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.

@@ -9,7 +9,7 @@ Generation and judging each hand-roll the same asyncio queue-and-workers pool, a
 | | Generate (`generate/runner.py`) | Judge (`judge/runner.py`) |
 |---|---|---|
 | Job | 4-tuple `(dict, max_turns, idx, run)` | 7-tuple, with output folder, rubric, and params repeated in every job |
-| Resume | Parses transcript filenames back into persona/run/session, checked twice (per job and per session) | Checks the TSV basename in the output folder |
+| Resume | Parses transcript filenames back into persona/run/session; any saved transcript marks the conversation done | Checks the TSV basename in the output folder |
 | `max_concurrent=0` | No limit | Was zero workers (fixed in #261) |
 | Failures | Three layers of `except`; recorded as skipped results | One `except` in the worker; failure not recorded, worked out afterwards by subtraction |
 | Summary | One place | Printed in three places |
@@ -144,10 +144,10 @@ It also gives the pipeline the resume that `generate` and `judge` have. `vera pi
 
 ## Decisions from review
 
-1. **A generation job is one conversation, for now.** One job covers one persona and run number. It runs all sessions in order on the same chatbot client. On resume, generation skips completed conversations and skips sessions with existing transcripts inside each unfinished conversation.
+1. **A generation job is one conversation, for now.** One job covers one persona and run number. It runs all sessions in order on the same chatbot client. A conversation writes all its transcripts together only after every session succeeds, so on resume any saved transcript means the conversation is done, and an unfinished one reruns from its first session.
    - **The chatbot client carries server-side history.** `EndpointLLM` sends the client's `conversation_id` with each request and adopts the ID returned by the endpoint. Reusing one client keeps that ID across sessions. Resuming an unfinished conversation creates a new client without the previous ID, so the remaining sessions start a new server-side history.
-   - **Per-session jobs need persisted state.** Each completed session must save the endpoint-issued `conversation_id` with its transcript, and the next session must restore it when creating its client. The [roadmap](../roadmap.md#generation-on-the-job-loop) tracks this work.
-2. **Retries happen in one place: per call, in `llm_clients/`.** Every LLM call already retries with backoff (`_run_with_retry`, up to `max_llm_retries`), and that covers the whole call, parsing included, so a structured answer that breaks the schema is re-asked too. The loop adds no second mechanism. A failed job is recorded as failed and leaves the queue for good. Rerunning with `--into` picks up missing work, including any sessions without transcripts in a partially completed conversation.
+   - **Per-session jobs need persisted state.** Each completed session must save the endpoint-issued `conversation_id` with its transcript, and the next session must restore it when creating its client. The [roadmap](../roadmap.md#generation) tracks this work.
+2. **Retries happen in one place: per call, in `llm_clients/`.** Every LLM call already retries with backoff (`_run_with_retry`, up to `max_llm_retries`), and that covers the whole call, parsing included, so a structured answer that breaks the schema is re-asked too. The loop adds no second mechanism. A failed job is recorded as failed and leaves the queue for good. Rerunning with `--into` picks up missing work: conversations with no saved transcripts run again in full.
    - **Why not retry the job as well.** A job fails only after one of its calls has used up its retries, so the cause is persistent (quota, auth, a model that keeps failing) and an immediate rerun rarely helps. Retrying per call also retries the smallest unit: a rate limit on turn 15 re-sends that one call, where rerunning the job would redo the whole session from turn 1.
    - **The cost.** While a call backs off, its job keeps its slot, so one fewer job of that kind runs meanwhile. The waits are short and capped (`retry_max_delay_seconds`).
    - **The clients still tell the loop.** Each per-call retry emits a `call_retrying` event through the same `report()` jobs use (decision 4), so the display can show "rate limited, retrying 2/4" against the right conversation. That's the only link: no retry logic is shared.

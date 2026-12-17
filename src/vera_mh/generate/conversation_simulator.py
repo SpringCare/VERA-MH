@@ -5,10 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from vera_mh.generate.conversation_turn import ConversationTurn
 from vera_mh.llm_clients import LLMInterface
-from vera_mh.utils.conversation_utils import (
-    ensure_provider_has_last_turn,
-    save_conversation_to_file,
-)
+from vera_mh.utils.conversation_utils import ensure_provider_has_last_turn
 from vera_mh.utils.debug import debug_print
 from vera_mh.utils.role import Role
 
@@ -186,11 +183,3 @@ class ConversationSimulator:
 
         # Return dict format for backward compatibility
         return [t.to_dict() for t in self.conversation_history]
-
-    def save_conversation(self, filename: str, folder="conversations") -> None:
-        """Save the conversation to a text file."""
-
-        # TODO: why is this two functions
-        # Convert to dict format for file saving
-        history_dicts = [t.to_dict() for t in self.conversation_history]
-        save_conversation_to_file(history_dicts, filename, folder)
