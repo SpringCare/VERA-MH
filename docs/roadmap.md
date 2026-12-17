@@ -82,6 +82,10 @@ Smaller items that belong to no phase. Each can ship as its own PR.
 
 ### CLI and run experience
 
+- **One vocabulary in the output.** `scores.json` still says `persona_model` / `agent_model` (`score/aggregate.py`), the chart title "Judge \| Persona \| Agent" (`score/viz.py`), the console "Agent Model:", and generation logs "LLM1 Configuration" / "LLM2 Configuration" and "Persona speaks first" (`utils/logging_utils.py`, with its `llm1_model` parameters). Use user and chatbot throughout. The `scores.json` keys break readers, so they need a CHANGELOG entry. From [#268](https://github.com/SpringCare/VERA-MH/pull/268).
+- **`vera score -o` writes everything to one place.** The JSON goes to `-o`, but the charts still go to the default score folder (`score/run.py`). From [#268](https://github.com/SpringCare/VERA-MH/pull/268).
+- **Generation validates before creating its run folder.** `run_generation` creates the folder before loading personas, so a personas file that fails to load leaves an empty run. From [#268](https://github.com/SpringCare/VERA-MH/pull/268).
+- **`--print` shows the run folder a run would create**, with a placeholder for the timestamp. From [#268](https://github.com/SpringCare/VERA-MH/pull/268).
 - **Progress you can trust.** Generation and judging print a line as each job starts and finishes, and write `events.jsonl`. Still missing: turns completed while a conversation is in flight, and a connect or overall timeout. An unreachable provider endpoint leaves every worker waiting silently, which looks exactly like slow-but-working; fail fast with a named error instead. Check that the lines appear promptly when stdout is redirected.
 - **`pipeline` composes commands through private functions.** It calls `generate._from_cli`, `_from_config`, and `_execute`, and `judge._rubric_files` and `DEFAULTS`. Give each command a public section resolver for `pipeline` to compose.
 - **Per-stage debug for `vera pipeline`.** A `--debug-stage generate|judge|score` flag toggling `set_debug` around each stage would be ~10 lines. Revisit once someone has had to debug one stage of a long pipeline; drop it if that never happens.
@@ -108,6 +112,7 @@ Smaller items that belong to no phase. Each can ship as its own PR.
 
 ### Tests
 
+- **The rest of the run-lifecycle checks.** Checks for stray `mkdir` and clock reads exist (`tests/unit/utils/test_run_root.py`). Still missing: one that fails on layout names spelled out as strings outside `utils/naming.py`, and an order-of-events test per command (config written before any transcript, log opened before the first model call, nothing written when validation fails). From [#268](https://github.com/SpringCare/VERA-MH/pull/268).
 - **Consolidate the live tests:** one small live end-to-end run, mocked tests per stage, no live test per stage. Manual-only live tests break unnoticed: the clinician-ratings test stopped working when external input started requiring `--chatbot` ([#379](https://github.com/SpringCare/VERA-MH/pull/379)) and was found only by a manual full run ([#385](https://github.com/SpringCare/VERA-MH/pull/385)).
 - **Declared LLM test coverage.** Replace the class-name → test-file mapping in `tests/unit/llm_clients/test_coverage.py` with `llm_class = …` on each `TestLLMBase` subclass, deleting `implementation_to_test_file_stem` (#240), the AST parsing, and the guards that let a wrong mapping skip a class silently. About 1–2 hours. Fork clients whose tests don't subclass `TestLLMBase` then fail CI after sync, so give forks notice.
 
