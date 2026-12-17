@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from vera_mh.llm_clients import LLMFactory
 from vera_mh.llm_clients.llm_interface import LLMGenerationFailed, LLMInterface
+from vera_mh.utils.conversation_utils import save_transcripts
 from vera_mh.utils.logging_utils import (
     cleanup_logger,
     log_conversation_end,
@@ -49,7 +50,7 @@ class Conversation:
         run_id: Run ID written into transcript filenames.
         transcripts_dir: Transcript directory resolved once for the run.
             Per-session logs go in its logs subdirectory.
-        resume: Whether to check for saved transcripts before running a session.
+        resume: Whether a saved transcript means this conversation is done.
         kind: Job kind used for events and the generation concurrency cap.
     """
 
@@ -80,18 +81,31 @@ class Conversation:
         return ""
 
     def done(self) -> bool:
-        """Check completion against the configured sessions."""
+        """Whether a resumed run can skip this conversation.
+
+        run() writes a conversation's transcripts only once all its sessions
+        have succeeded, so any saved transcript means the conversation
+        finished. This also holds when the chatbot added or reordered sessions
+        in prepare_sessions(), which the configured session list can't show.
+        """
         # A new run never reuses transcripts. Only --into resumes.
         if not self.resume:
             return False
-        return self._saved_run().is_complete(self.session_types)
+        return self._saved_run().has_any()
 
     def follow_ups(self) -> list[Job]:
         """Standalone generation schedules no follow-up jobs."""
         return []
 
     async def run(self) -> None:
-        """Run and save the sessions in the order the chatbot prepares them."""
+        """Run every session, then save all the transcripts together.
+
+        Sessions run in the order the chatbot prepares them. Nothing is saved
+        until the last session succeeds: if any session fails, this raises and
+        no transcript is written, so a later resume reruns the whole
+        conversation. Each session's log is still written as it runs, so a
+        failure can be investigated.
+        """
         user_model_name = self.user_model_config["model"]
         persona_name = self.persona_name
         transcripts_dir = self.transcripts_dir
@@ -122,20 +136,13 @@ class Conversation:
             session_count = len(prepared_sessions)
             multi_session = session_count > 1
 
-            # Recheck disk before resuming the individual sessions of this job.
-            saved = self._saved_run() if self.resume and multi_session else None
-
             # Reuse the simulator and its clients across the prepared sessions.
             simulator = ConversationSimulator(user_llm, chatbot_llm)
 
-            for session_index, session_type in enumerate(prepared_sessions, 1):
-                if saved is not None and saved.has_session(session_index, session_type):
-                    print(
-                        f"  Skipping session {session_index}/{session_count} "
-                        f"({session_type}): transcript already exists"
-                    )
-                    continue
+            # (filename, turns) of each finished session, saved after the loop.
+            finished_sessions = []
 
+            for session_index, session_type in enumerate(prepared_sessions, 1):
                 progress = (
                     f"Starting session {session_index}/{session_count}: {session_type}"
                 )
@@ -155,9 +162,13 @@ class Conversation:
                         session_type=session_type,
                     )
                 session_stem = build_transcript_stem(transcript_name)
-                await self._run_session(
+                turns = await self._run_session(
                     simulator, session_stem, logs_dir, first_speaker
                 )
+                finished_sessions.append((f"{session_stem}.txt", turns))
+
+            # Every session succeeded: only now do the transcripts appear.
+            save_transcripts(transcripts_dir, finished_sessions)
 
         finally:
             # Close whichever clients were created.
@@ -174,12 +185,13 @@ class Conversation:
         session_stem: str,
         logs_dir: str,
         first_speaker: Role,
-    ) -> None:
+    ) -> list[dict[str, Any]]:
         """Run one session with the conversation's existing clients.
 
-        The caller enters the session first. On success this writes one
-        transcript. The session's log is opened here and closed when the
-        session ends, including when it fails, after the failure is logged.
+        The caller enters the session first. On success this returns the
+        session's turns; the caller saves them once every session is done.
+        The session's log is opened here and closed when the session ends,
+        including when it fails, after the failure is logged.
         """
         user_llm = simulator.persona
         chatbot_llm = simulator.agent
@@ -212,7 +224,7 @@ class Conversation:
                 ),
                 total_time=time.time() - session_start,
             )
-            simulator.save_conversation(f"{session_stem}.txt", self.transcripts_dir)
+            return conversation
 
         except ReporterError:
             raise  # not this session's failure: it stops the whole run

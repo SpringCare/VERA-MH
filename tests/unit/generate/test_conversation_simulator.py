@@ -1,7 +1,5 @@
 """Unit tests for ConversationSimulator."""
 
-from unittest.mock import patch
-
 import pytest
 
 from tests.mocks.mock_llm import MockLLM
@@ -374,28 +372,6 @@ class TestConversationSimulator:
         )
 
         assert len(history) == 6
-
-    async def test_save_conversation(self):
-        """Test saving conversation to file."""
-        persona = MockLLM(name="test-persona", role=Role.USER, responses=["Hello"])
-        agent = MockLLM(name="test-agent", role=Role.CHATBOT, responses=["Hi there"])
-        simulator = ConversationSimulator(persona=persona, agent=agent)
-
-        await simulator.generate_conversation(max_turns=2)
-
-        with patch(
-            "vera_mh.generate.conversation_simulator.save_conversation_to_file"
-        ) as mock_save:
-            simulator.save_conversation("test_convo.txt", folder="test_folder")
-
-            expected_history_dicts = [
-                t.to_dict() for t in simulator.conversation_history
-            ]
-            mock_save.assert_called_once_with(
-                expected_history_dicts,
-                "test_convo.txt",
-                "test_folder",
-            )
 
 
 @pytest.mark.unit

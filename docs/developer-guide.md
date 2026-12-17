@@ -30,7 +30,7 @@ flowchart LR
 
 | Stage | What it does | Where to read next |
 |---|---|---|
-| Generate | Loads persona prompts and creates one run folder per user model. One `Conversation` job covers a persona and repeat. It runs the sessions in order with the same clients and saves one transcript per completed session. | [Generation call chain and data types](../src/vera_mh/generate/README.md) |
+| Generate | Loads persona prompts and creates one run folder per user model. One `Conversation` job covers a persona and repeat. It runs the sessions in order with the same clients and saves one transcript per session, all together once every session succeeds. | [Generation call chain and data types](../src/vera_mh/generate/README.md) |
 | Judge | Creates one `Evaluation` job per transcript, judge model, and instance. Each job walks the rubric and writes a TSV. The stage builds `results.csv` and `answers.tsv` from the saved evaluations. | [Judging call chain and outputs](../src/vera_mh/judge/README.md) |
 | Score and pool | Scoring reads ratings from `results.csv`. With multiple user models, the pipeline also combines their evaluation rows and scores the pooled result for the headline number. | [Scoring and pooling](scoring.md) |
 

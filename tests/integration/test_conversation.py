@@ -1018,16 +1018,20 @@ class TestConversationBatch:
         assert len(results) == 1
         assert results[0].status is Status.SKIPPED
 
-    async def test_resume_mode_runs_remaining_multi_session_only(
+    async def test_resume_mode_skips_a_conversation_with_any_saved_session(
         self,
         tmp_path: Path,
         basic_persona_config: Dict[str, Any],
         mock_llm_factory,
     ) -> None:
-        """Resume skips only transcripts belonging to the matching persona."""
+        """One saved session means the conversation finished, for that persona only.
+
+        Sessions are saved together, so Ann_Marie's lone session 2 marks her
+        conversation as done. Ann has nothing saved and runs, even though
+        Ann_Marie's filename starts with "Ann".
+        """
         conv_folder = tmp_path / "conversations"
         conv_folder.mkdir(parents=True, exist_ok=True)
-        intake_path = saved_transcript(conv_folder, "Ann", session=(1, "intake"))
         other_session = saved_transcript(
             conv_folder, "Ann_Marie", session=(2, "coaching")
         )
@@ -1049,16 +1053,15 @@ class TestConversationBatch:
         ):
             results = await run_batch(generation, resume=True)
 
-        assert len(results) == 2
-        assert all(result.status is Status.FINISHED for result in results)
-        assert intake_path.read_text(encoding="utf-8") == "user: hi\n\nchatbot: hello\n"
+        statuses = {result.job.persona_name: result.status for result in results}
+        assert statuses == {"Ann": Status.FINISHED, "Ann_Marie": Status.SKIPPED}
         assert other_session.read_text(encoding="utf-8") == (
             "user: hi\n\nchatbot: hello\n"
         )
         assert len(list((conv_folder / "mock-persona-model").glob("Ann__*.txt"))) == 2
         assert (
             len(list((conv_folder / "mock-persona-model").glob("Ann_Marie__*.txt")))
-            == 2
+            == 1
         )
 
     async def test_agent_config_not_mutated_across_concurrent_conversations(
@@ -1395,16 +1398,13 @@ class TestConversationErrors:
         assert str(failed_job.error) == "second session failed"
         assert failed_job.elapsed > 0
 
+        # The failed conversation saves no transcripts, not even its finished
+        # session 1. Its session logs are still written.
         transcripts = transcript_files(tmp_path)
-        assert len(transcripts) == 3
-        (intake,) = [
-            path for path in transcripts if path.name.startswith("TestPersona__")
-        ]
-        assert intake.name.endswith("__s01__intake.txt")
-        failed_log = (
-            intake.parent
-            / "logs"
-            / intake.name.replace("__s01__intake.txt", "__s02__coaching.log")
+        assert len(transcripts) == 2
+        assert not any(path.name.startswith("TestPersona__") for path in transcripts)
+        (failed_log,) = (tmp_path / "mock-persona-model" / "logs").glob(
+            "TestPersona__*__s02__coaching.log"
         )
         assert (
             "CONVERSATION FAILED | persona=TestPersona run=1 "
