@@ -1,5 +1,6 @@
 """Utilities for conversation management and file operations."""
 
+import os
 from functools import cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -69,10 +70,41 @@ def save_conversation_to_file(
     """
     # Ensure folder exists
     Path(folder).mkdir(parents=True, exist_ok=True)
+    save_transcripts(folder, [(filename, conversation_history)])
 
-    summary = format_conversation_summary(conversation_history)
-    with open(f"{folder}/{filename}", "w", encoding="utf-8") as f:
-        f.write(summary)
+
+def save_transcripts(
+    folder: str, transcripts: List[tuple[str, List[Dict[str, Any]]]]
+) -> None:
+    """Write a conversation's transcripts together, as late as possible.
+
+    Each transcript is first written in full under a temporary `.tmp` name, and
+    only then renamed to its real name. A crash or Ctrl-C while writing leaves
+    at most a `.tmp` file behind, never a half-written `.txt` that resume would
+    mistake for a finished transcript.
+
+    All the temporary files are written before any is renamed, so the slow part
+    (writing) happens before any real name appears. Renames are near-instant,
+    which keeps the moment where only some of the transcripts exist very short.
+
+    The folder must already exist: the caller creates it at the start of the
+    conversation.
+
+    Args:
+        folder: Folder to write the transcripts in.
+        transcripts: (filename, conversation turns) for each transcript.
+    """
+    staged = []
+    for filename, conversation_history in transcripts:
+        final_path = os.path.join(folder, filename)
+        temporary_path = final_path + ".tmp"
+        with open(temporary_path, "w", encoding="utf-8") as f:
+            f.write(format_conversation_summary(conversation_history))
+        staged.append((temporary_path, final_path))
+
+    for temporary_path, final_path in staged:
+        # os.replace is a single rename: the .txt either appears whole or not at all.
+        os.replace(temporary_path, final_path)
 
 
 # The judge reads transcripts, so their wording must not change. This line

@@ -27,8 +27,9 @@ vera generate
 3. `Conversation.run()` creates one user client and one chatbot client. The
    chatbot can prepend or reorder sessions through `prepare_sessions()`.
    [`ConversationSimulator`](conversation_simulator.py) runs the turns for
-   each session, and `Conversation.run()` writes the transcript before moving
-   to the next session and cleans up both clients when it exits.
+   each session. `Conversation.run()` writes all the session transcripts
+   together once the last session succeeds, and cleans up both clients when
+   it exits.
 
 A job covers the whole conversation so its sessions can share one chatbot
 client. For example, `EndpointLLM` keeps a `conversation_id` on the client and
@@ -45,7 +46,7 @@ loop design](../../../docs/design/job-loop.md#decisions-from-review).
 | [`GenerationRunConfig`](run.py) | The internal inputs for one folder, including the selected user model, the chatbot, the persona file, and whether to resume. The saved `config.json` uses the command's config schema. |
 | [`Conversation`](conversation.py) | A job for one persona and repeat, with the settings needed to run all its sessions. |
 | [`ConversationTurn`](conversation_turn.py) | One speaker's input and response, plus logging and termination data. |
-| [`SavedTranscript` and `SavedRun`](transcripts.py) | The persona, repeat, and session parsed from a filename, and what is saved for one persona and repeat: a legacy whole-conversation transcript and the saved sessions, used for resume checks. |
+| [`SavedTranscript` and `SavedRun`](transcripts.py) | The persona, repeat, and session parsed from a filename, and what is saved for one persona and repeat: a legacy whole-conversation transcript and the saved sessions, used to decide on resume whether a conversation is done. |
 
 ### Example with two user models
 
@@ -85,20 +86,23 @@ Use [`vera generate --into <run-folder>`](../../../docs/cli.md#continuing-an-int
 with the same generation settings. The invocation preserves the existing run
 record and appends to `events.jsonl`.
 
-When generation fails during a session, earlier sessions' transcripts stay on
-disk. The failed session leaves a diagnostic log if it reached session logging,
-and its `job_failed` event records the error in `events.jsonl`. On `--into`, a
-multi-session conversation skips the sessions already on disk. A single-session
-conversation that failed starts again from its first turn.
+A conversation saves its transcripts all together or not at all. When any
+session fails, no transcript is written for that conversation, including the
+sessions that finished before it. Each session still leaves a diagnostic log if
+it reached session logging, and the `job_failed` event records the error in
+`events.jsonl`. Transcripts are written under a temporary `.tmp` name and then
+renamed, so an interrupted write never leaves a half-written `.txt`. The
+renames happen one after another, so a process killed in the instant between
+two of them can leave only some of a conversation's transcripts; resume then
+counts it as done. Ctrl-C will wait for the renames to finish (planned with
+the two-step interrupt).
 
 - On resume, each conversation checks saved transcript filenames for its
-  persona and repeat. The loop skips conversations that already have all their
-  configured sessions. A legacy transcript with no session suffix counts as a
-  complete conversation.
-- The completion check uses the configured session list. Within an unfinished
-  conversation, generation uses the chatbot's prepared list and skips sessions
-  whose transcripts are already present.
-- A resumed conversation creates new clients. If the chatbot keeps history
-  server-side, the remaining sessions start with a new history. The
-  [roadmap](../../../docs/roadmap.md#generation-on-the-job-loop) tracks restoring
-  that history and reconciling the configured and prepared session lists.
+  persona and repeat. Any saved transcript means the conversation finished, so
+  the loop skips it. This holds even when the chatbot prepended or reordered
+  sessions in `prepare_sessions()`.
+- A conversation with nothing saved runs again from its first session, with
+  new clients.
+- Runs made before this rule may hold some of a conversation's sessions. Resume
+  counts such a conversation as done and doesn't complete it; start a new run
+  to regenerate it.

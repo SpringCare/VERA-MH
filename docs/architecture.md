@@ -22,13 +22,13 @@ They never import each other. A full workflow runs generation, judging, score, a
 All user-facing operations go through **`vera`** subcommands. Domain packages are libraries; they are not invoked directly as scripts.
 
 ```text
-data/<target>/manifest.json ──► generate ──► <target>/c_<chatbot>/u_*/conversations/*.json
+data/<target>/manifest.json ──► generate ──► <target>/<chatbot>/generate/<run-id>/<user-model>/*.txt
                                         │
                                         ▼
-                                   judge ──► <target>/c_<chatbot>/u_*/evaluations/j_*/results.csv
+                                   judge ──► <target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/results.csv
                                         │
                                         ▼
-                                   score ──► .../j_*/scores/
+                                   score ──► <target>/<chatbot>/score/<run-id>/<evaluation-id>/
                                         │
                                         ▼
                                    pool ──► pooled result across evaluation folders
@@ -40,12 +40,12 @@ data/<target>/manifest.json ──► generate ──► <target>/c_<chatbot>/u_
 |---------|----------|-------|
 | Target | `data/<target>/manifest.json` | Complete evaluation bundle: rubric, personas, and the prompts needed by generation and judging. |
 | Persona | one or more persona files | Simulated user; drives the user-side (`u`) LLM. Duplicate persona names across files are possible — disambiguated by file + name. |
-| Chatbot | `-c`/`generation.chatbot` | Provider/agent LLM under test (the `c` in `c_<chatbot>/`); selected the same way as the user-side (`u`) and judge-side (`j`) models, never inferred from context |
-| Transcript | `<target>/c_<chatbot>/u_<user-model>_<sha>_<ts>/conversations/*.json` | Turn-by-turn chat log; filename encodes persona file + name + chatbot model |
+| Chatbot | `-c`/`generation.chatbot` | Provider/agent LLM under test (the `<chatbot>` folder under `<target>/`); selected the same way as the user-side (`u`) and judge-side (`j`) models, never inferred from context |
+| Transcript | `<target>/<chatbot>/generate/<run-id>/<user-model>/*.txt` | Turn-by-turn chat log; filename starts with the persona name and records repeat, chatbot, user model, target, and run ID |
 | Rubric | rubric files | Question flow, dimensions, severity. Rubric-derived data files (dimension names, rating values) live outside `src/`, accessible to all packages. |
-| Evaluation run | `j_<judge>_<timestamp>_<sha>/` | TSV results, logs, metadata; flat per-run, not nested under a persistent per-judge-model parent |
+| Evaluation run | `<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/` | Judgment TSVs, `results.csv`, logs, and `config.json`, grouped under the run ID of the transcripts it judged |
 | Dimension score | `score/aggregate.py` | Aggregated from rubric answers |
-| Pooled scores | `score/pool.py` | Concatenates multiple evaluation folders into `<target>/c_<chatbot>/pooled/` (`vera pool`); writes only the merged `results.csv`, `pool_metadata.json`, and `scores/` — never copies transcripts or per-question TSVs |
+| Pooled scores | `score/pool.py` | Concatenates multiple evaluation folders into one pooled folder (`vera pool`); writes only `config.json` and `config.json.sha256`, the merged `results.csv`, `pool_metadata.json`, and `scores/` — never copies transcripts or per-question TSVs |
 
 Deep dives: [judge.md](./judge.md) (question flow and rubric navigation), [structured-output.md](./structured-output.md) (judge response schema), [vera-cli-use-cases.md](./vera-cli-use-cases.md) (CLI/config surface, naming scheme in full).
 
@@ -132,11 +132,11 @@ README](../src/vera_mh/generate/README.md) covers execution, output, and resume.
 
 | Subcommand | Delegates to | Purpose |
 |------------|--------------|---------|
-| `vera generate` | `generate.run_generation` | Simulate conversations → `<target>/c_<chatbot>/u_*/conversations/` |
-| `vera judge` | `judge.run` | Evaluate transcripts → `<target>/c_<chatbot>/u_*/evaluations/j_*` |
+| `vera generate` | `generate.run_generation` | Simulate conversations → `<target>/<chatbot>/generate/<run-id>/` |
+| `vera judge` | `judge.run` | Evaluate transcripts → `<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/` |
 | `vera score` | `score.run_scoring` | Aggregate `results.csv` → scores and visualizations |
-| `vera pool` | `score.pool` | Concatenate multiple evaluation folders into one pooled result → `<target>/c_<chatbot>/pooled/u_<a>+<b>_*` |
-| `vera pipeline` | orchestration layer | Full workflow for one chatbot; passes paths between steps and pools the per-user-model evaluations |
+| `vera pool` | `score.pool` | Concatenate multiple evaluation folders into one pooled result |
+| `vera pipeline` | orchestration layer | Full workflow for one chatbot; passes paths between steps; all user models share one run, evaluation, and score |
 | `vera resume` | orchestration layer | Reads `config.json` (sha-verified) + `state.json`, continues an incomplete run |
 
 **Deferred resume contract:** `vera resume` is part of the target CLI. The constraints already adopted in `ARCHITECTURE-SPINE.md` — `state.json` as the single mutable artifact `vera resume` writes with a single-writer rule (AD-18), resume's exemption from the run-collision check (AD-24), and its path-first stage contracts (AD-23) — remain stable and are not reopened by this note. What's still unspecified is the surrounding execution machinery: complete run hierarchy, state ownership beyond the single-writer rule, task identity, retry/idempotency semantics, and partial-write recovery behavior. **The invocation shape is also still open**, and is not settled by the `vera resume --config <path>` sketch above: that form still requires retrieving the run's path, whereas review feedback on `--into` asked for the original command plus a flag, with the run folder discovered rather than supplied. Whether resume is a subcommand or a flag, and whether it self-discovers the run, belongs in that design document alongside the machinery questions. Those must be specified in a dedicated design document and adopted as a stable contract in a later migration phase before resume implementation is considered complete.
@@ -361,8 +361,8 @@ Agents and contributors must comply. Import boundaries are documented in the [La
 - **Judging:** rubric navigation and LLM-judge logic stay in `judge/`, also pure-core-plus-handler. Judge never auto-scores — `vera judge` writes evaluations only; `vera score`/`vera pool` are separate subcommands, and `vera pipeline` runs them as its final stages. **Rubric navigation logic lives in code, never in the prompt:** which question is asked next given an answer is determined entirely by `QuestionNavigator` walking `question_flow_data` parsed from the rubric TSV — the judge LLM answers/judges the current question only, and is never asked to decide or influence what comes next.
 - **Scoring:** aggregation, visualization, and pooling stay in `score/`, never re-absorbed into `judge/`.
 - **Config vs CLI:** `--config` and run-defining CLI flags are strictly either/or for a given run. `--sample <N>`, `--debug`, and `--print` may accompany either form; executed runs record `sample` and `debug` as invocation metadata in their immutable `config.json`, while `--print` creates no run. `generation` and `judging` blocks in `config.json` are completely orthogonal; model selection for one must never influence the other.
-- **Naming/layout:** all folder/file naming logic (the `c_`/`u_`/`j_` scheme) lives in one `utils/` module — never duplicated across handlers.
-- **Traceability:** every run writes an immutable `config.json` (+ `.sha256` sidecar) and a separate, mutable `state.json`. `state.json` records both the requested and actual-resolved model identifier.
+- **Naming/layout:** all folder/file naming logic (the stage-first layout) lives in one `utils/` module — never duplicated across handlers.
+- **Traceability:** every run writes an immutable `config.json` (+ `.sha256` sidecar) with its resolved settings and input checksums. A separate, mutable `state.json`, recording both the requested and actual-resolved model identifier, belongs to the deferred resume design; nothing writes it today.
 - **LLM providers:** new providers implement [llm_clients/llm_interface.py](../src/vera_mh/llm_clients/llm_interface.py) and register in [llm_clients/llm_factory.py](../src/vera_mh/llm_clients/llm_factory.py). Every model-list entry's `name` in config is always a specific model identifier, never a bare provider name.
 - **Shared types:** cross-layer enums (e.g. `Role`) live in `utils/` — not duplicated in domain packages.
 - **Data:** committed evaluation inputs in `data/`; runtime artifacts in `output/` (gitignored). Rubric and persona content (dimensions, question flows, prompt text, persona definitions) MUST live in `data/`, never embedded in code — VERA-MH must be usable by non-developers who add or edit rubrics and personas without touching Python. No domain package may hardcode rubric/persona content as an alternative to reading it from `data/`.

@@ -1,7 +1,7 @@
 """Find the saved transcripts of one persona and repeat for generation resume."""
 
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 from vera_mh.utils.naming import (
     TranscriptName,
@@ -18,21 +18,14 @@ class SavedRun(NamedTuple):
     # The (session index, session type) of each saved session transcript.
     sessions: set[tuple[int, str]]
 
-    def is_complete(self, session_types: Optional[list[str]]) -> bool:
-        """Whether every configured session is saved.
+    def has_any(self) -> bool:
+        """Whether any transcript of this conversation is saved.
 
-        With one session or none configured, any saved session counts.
+        A conversation writes all its session transcripts together, only after
+        every session succeeds (see `Conversation.run`). So one saved
+        transcript means the whole conversation finished.
         """
-        if self.unnumbered:
-            return True
-        if session_types and len(session_types) > 1:
-            required = {(i, st) for i, st in enumerate(session_types, 1)}
-            return required.issubset(self.sessions)
-        return bool(self.sessions)
-
-    def has_session(self, session_index: int, session_type: str) -> bool:
-        """Whether this session's transcript is saved."""
-        return self.unnumbered or (session_index, session_type) in self.sessions
+        return self.unnumbered or bool(self.sessions)
 
 
 def saved_run(transcripts_dir: str, conversation: TranscriptName) -> SavedRun:
