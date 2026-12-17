@@ -321,9 +321,7 @@ def _sessions(value: str | None) -> list[str] | None:
     return sessions
 
 
-async def _execute(
-    run_configs: list[RunConfig], *, require_complete: bool = False
-) -> list[str]:
+async def _execute(run_configs: list[RunConfig]) -> list[str]:
     """Hand each resolved run to the generation domain, one target at a time.
 
     Expanding a run's user models into individual generations belongs to the
@@ -335,8 +333,7 @@ async def _execute(
 
     Returns every run folder written, across all targets and user models.
     `run` discards it; `vera pipeline` reuses this function and needs to know
-    where the transcripts landed in order to judge them. The pipeline also sets
-    `require_complete`, so a run with failed conversations stops before judging.
+    where the transcripts landed in order to judge them.
     """
     run_folders: list[str] = []
     for run_config in run_configs:
@@ -351,7 +348,6 @@ async def _execute(
                 into=into,
                 # A continued run keeps the record it started with.
                 run_record=build_run_record(run_config) if into is None else None,
-                require_complete=require_complete,
             )
         )
     return run_folders

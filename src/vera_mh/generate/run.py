@@ -42,26 +42,6 @@ from .conversation import Conversation
 from .utils import load_prompts_from_csv
 
 
-class GenerationIncomplete(Exception):
-    """Generation finished with failed conversations, so the run is incomplete.
-
-    Raised only when the caller asks for a complete run (`vera pipeline`), so
-    an incomplete run is never judged and scored as if it were whole.
-    """
-
-    def __init__(self, run_folder: str, failed: Dict[str, str]):
-        self.run_folder = run_folder
-        self.failed = failed
-        folder = shlex.quote(run_folder)
-        counts = ", ".join(f"{user}: {summary}" for user, summary in failed.items())
-        super().__init__(
-            f"generation left failed conversations ({counts}), so the run was "
-            "not judged. Finish them with "
-            f"`vera generate --config {folder}/config.json --into {folder}`, "
-            "then judge and score the run."
-        )
-
-
 @dataclass(frozen=True, kw_only=True)
 class GenerationRunConfig:
     """Resolved inputs for one user model's jobs in a single run folder."""
@@ -114,15 +94,11 @@ async def run_generation(
     max_personas: Optional[int],
     into: Optional[str] = None,
     run_record: Optional[Dict[str, Any]] = None,
-    require_complete: bool = False,
 ) -> List[str]:
     """Generate each user model in one run and return that run's folder.
 
     Keep the user models sequential so a concurrency cap is shared across
     models. Each model has its own transcript folder under the run root.
-
-    With `require_complete`, raise `GenerationIncomplete` once every user model
-    has run if any conversation failed.
     """
     if not generation.personas:
         raise ValueError("generation requires at least one persona file")
@@ -145,7 +121,6 @@ async def run_generation(
     else:
         run_folder = _create_run_folder(generation, run_record)
 
-    failed: Dict[str, str] = {}
     for user in generation.user:
         print("🔄 Generating conversations with the following parameters:")
         print(f"  - User model: {user.name} {dict(user.extra_params)}")
@@ -178,10 +153,7 @@ async def run_generation(
                 f" ({counts[Status.FAILED]} failed: rerun with "
                 f"`--into {shlex.quote(run_folder)}` to continue)"
             )
-            failed[user.name] = f"{counts[Status.FAILED]} of {len(outcomes)} failed"
         print(message)
-    if require_complete and failed:
-        raise GenerationIncomplete(run_folder, failed)
     return [run_folder]
 
 

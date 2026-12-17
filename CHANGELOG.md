@@ -24,7 +24,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
-- **Pipeline stops on failed generation**—`vera pipeline` no longer judges a run with failed conversations: it used to score the conversations that existed, or crash with "No .txt files found" when a user model produced none. It now exits with status 1, listing the failures per user model and the `--into` command that finishes them. `run_generation` takes an optional `require_complete` to raise `GenerationIncomplete`; `vera generate` keeps reporting failures and exiting normally.
 - **Combined and per-user-model scores**—The pipeline writes one combined score from all evaluation rows in the run, with a `by_user_model` breakdown in `scores.json`. The report lists user models with no judgment rows in `missing_user_models`. Use `vera pool` to combine separate evaluations.
 
 - **One run for all user models**—A generation writes every configured user model under a single run ID. Judging the generation root covers every model and records `user_model` on its results rows. Resuming an evaluation requires the same user model selection.
