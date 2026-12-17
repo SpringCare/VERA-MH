@@ -163,6 +163,43 @@ def test_pipeline_runs_end_to_end_with_mocked_llms(
 
 
 @pytest.mark.integration
+@pytest.mark.timeout(60)
+def test_pipeline_judges_the_user_models_that_produced_conversations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user model whose conversations all fail is skipped, not fatal."""
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+
+    def broken_user(**kwargs) -> MockLLM:
+        if kwargs.get("model_name") == "broken-user":
+            raise RuntimeError("authentication failed")
+        return _mock_llm(**kwargs)
+
+    config = tmp_path / "pipeline.json"
+    config.write_text(
+        json.dumps(
+            _config(
+                tmp_path / "output",
+                chatbot="mock-bot",
+                user_models=["mock-user", "broken-user"],
+                judge_models=["mock-judge"],
+            )
+        ),
+        encoding="utf-8",
+    )
+    with patch.object(LLMFactory, "create_llm", side_effect=broken_user):
+        exit_code = vera.main(["pipeline", "--config", str(config), "--sample", "1"])
+    assert exit_code == 0
+
+    chatbot_dir = tmp_path / "output" / "SI" / "mock-bot"
+    (run_folder,) = (chatbot_dir / "generate").iterdir()
+    (score,) = (chatbot_dir / "score" / run_folder.name).iterdir()
+    scores = json.loads((score / "scores.json").read_text())
+    assert list(scores["by_user_model"]) == ["mock-user"]
+    assert scores["missing_user_models"] == ["broken-user"]
+
+
+@pytest.mark.integration
 def test_external_evaluation_with_evaluate_in_destination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
