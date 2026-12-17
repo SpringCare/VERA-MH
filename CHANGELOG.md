@@ -80,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation and development workflow
 
+- **Roadmap reorganized**—`docs/roadmap.md` now opens with what's left for 2.1, keeps only open items in the phases and backlog, and lists finished work in Completed as one line each with its PRs. `docs/architecture.md` shows the shipped `<target>/<chatbot>/{generate,evaluate,score}/` layout.
 - **Artifact names in one place**—The `scores/` folder, `results.csv`, `events.jsonl`, and the risk chart are referenced through the `vera_mh.utils.naming` constants (new: `SCORES_DIR`) instead of string literals. Outputs are unchanged.
 - **Full-run replay folder**—The full saved run now lives in `output/full_run_saved/`, apart from other local runs, which the check would otherwise read as part of it. See [docs/full-run-replay.md](docs/full-run-replay.md).
 - **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.
