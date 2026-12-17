@@ -91,11 +91,12 @@ session fails, no transcript is written for that conversation, including the
 sessions that finished before it. Each session still leaves a diagnostic log if
 it reached session logging, and the `job_failed` event records the error in
 `events.jsonl`. Transcripts are written under a temporary `.tmp` name and then
-renamed, so an interrupted write never leaves a half-written `.txt`. The
-renames happen one after another, so a process killed in the instant between
-two of them can leave only some of a conversation's transcripts; resume then
-counts it as done. Ctrl-C will wait for the renames to finish (planned with
-the two-step interrupt).
+renamed, so an interrupted write never leaves a half-written `.txt`. If the
+save itself fails, from an error such as a full disk or from Ctrl-C, the
+transcripts it already renamed into place are deleted again, so resume reruns
+the conversation. Only a process killed outright in the instant between two
+renames can leave some of a conversation's transcripts, which resume then
+counts as done.
 
 - On resume, each conversation checks saved transcript filenames for its
   persona and repeat. Any saved transcript means the conversation finished, so
