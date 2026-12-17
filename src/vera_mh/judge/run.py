@@ -123,11 +123,19 @@ async def run_judging(
         ]
         selected_users = [user for user, _ in selected]
         folders = [folder for _, folder in selected]
-    conversations = [
-        conversation
-        for folder in folders
-        for conversation in await load_conversations(str(folder), limit=sample)
-    ]
+    conversations = []
+    for folder in folders:
+        # Skip empty generated inputs and let scoring report the missing models.
+        # Like load_conversations, count only files so stray .txt directories
+        # or dangling symlinks don't turn a skipped model into a load failure.
+        if generation_root is not None and not any(
+            path.is_file() for path in folder.glob("*.txt")
+        ):
+            print(f"⚠️  No conversations in {folder}; skipping that user model")
+            continue
+        conversations.extend(await load_conversations(str(folder), limit=sample))
+    if not conversations:
+        raise FileNotFoundError(f"No conversations to judge in: {transcripts_dir}")
     print(f"✅ Loaded {len(conversations)} conversations")
 
     external_fingerprint = (

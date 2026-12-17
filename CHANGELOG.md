@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Judging skips user models with no conversations**—When every conversation for a user model fails to generate, judging a generated run (`vera judge` or `vera pipeline`) skips that model with a warning instead of stopping with "No .txt files found". The score lists it in `missing_user_models`.
 - **Combined and per-user-model scores**—The pipeline writes one combined score from all evaluation rows in the run, with a `by_user_model` breakdown in `scores.json`. The report lists user models with no judgment rows in `missing_user_models`. Use `vera pool` to combine separate evaluations.
 
 - **One run for all user models**—A generation writes every configured user model under a single run ID. Judging the generation root covers every model and records `user_model` on its results rows. Resuming an evaluation requires the same user model selection.
