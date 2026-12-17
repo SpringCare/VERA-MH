@@ -88,7 +88,7 @@ def _existing_evaluation(path: str, *, field: str) -> str:
     if resolved.is_file() and resolved.name == RESULTS_FILE:
         return str(resolved)
     raise ConfigError(
-        f"{field} must be an evaluation folder or its results.csv: {resolved}"
+        f"{field} must be an evaluation folder or its {RESULTS_FILE}: {resolved}"
     )
 
 

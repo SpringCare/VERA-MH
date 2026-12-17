@@ -70,7 +70,7 @@ def _resolve_eval_input(path: Path) -> Path:
     path = path.resolve()
     if path.is_file():
         if path.name != RESULTS_FILE:
-            raise ValueError(f"Expected results.csv or a directory, got: {path}")
+            raise ValueError(f"Expected {RESULTS_FILE} or a directory, got: {path}")
         return path.parent
     if not path.is_dir():
         raise FileNotFoundError(path)
