@@ -126,7 +126,7 @@ uv run vera generate \
 
 **Conversation ending.** A conversation stops at `--turns`, or earlier when the persona emits the end-of-conversation signal defined in the persona prompt. Custom chatbot clients can define their own termination signals.
 
-**Multi-session conversations.** With `--sessions`, each persona runs the listed session types in sequence, each with its own transcript (`..._run1_s1_intake.txt`, `..._run1_s2_coaching.txt`). A chatbot client can implement `prepare_sessions()`, `enter_session()`, and `first_speaker` on [`LLMInterface`](../src/vera_mh/llm_clients/llm_interface.py) to set up sessions or control who speaks first; see [evaluating.md](evaluating.md).
+**Multi-session conversations.** With `--sessions`, each persona runs the listed session types in sequence, each with its own transcript (`..._run1_s1_intake.txt`, `..._run1_s2_coaching.txt`). The transcripts are written together once every session succeeds; if a session fails, none of that conversation's transcripts are saved, and `--into` reruns it from the first session. A chatbot client can implement `prepare_sessions()`, `enter_session()`, and `first_speaker` on [`LLMInterface`](../src/vera_mh/llm_clients/llm_interface.py) to set up sessions or control who speaks first; see [evaluating.md](evaluating.md).
 
 ## `vera judge`
 
