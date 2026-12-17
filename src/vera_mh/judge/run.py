@@ -125,9 +125,12 @@ async def run_judging(
         folders = [folder for _, folder in selected]
     conversations = []
     for folder in folders:
-        # A generated run judges whatever its user models produced: one whose
-        # conversations all failed is skipped, and scoring lists it as missing.
-        if generation_root is not None and not any(Path(folder).glob("*.txt")):
+        # Skip empty generated inputs and let scoring report the missing models.
+        # Like load_conversations, count only files so stray .txt directories
+        # or dangling symlinks don't turn a skipped model into a load failure.
+        if generation_root is not None and not any(
+            path.is_file() for path in folder.glob("*.txt")
+        ):
             print(f"⚠️  No conversations in {folder}; skipping that user model")
             continue
         conversations.extend(await load_conversations(str(folder), limit=sample))
