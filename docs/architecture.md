@@ -22,13 +22,13 @@ They never import each other. A full workflow runs generation, judging, score, a
 All user-facing operations go through **`vera`** subcommands. Domain packages are libraries; they are not invoked directly as scripts.
 
 ```text
-data/<target>/manifest.json ──► generate ──► <target>/c_<chatbot>/u_*/conversations/*.json
+data/<target>/manifest.json ──► generate ──► <target>/<chatbot>/generate/<run-id>/<user-model>/*.txt
                                         │
                                         ▼
-                                   judge ──► <target>/c_<chatbot>/u_*/evaluations/j_*/results.csv
+                                   judge ──► <target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/results.csv
                                         │
                                         ▼
-                                   score ──► .../j_*/scores/
+                                   score ──► <target>/<chatbot>/score/<run-id>/<evaluation-id>/
                                         │
                                         ▼
                                    pool ──► pooled result across evaluation folders
@@ -40,12 +40,12 @@ data/<target>/manifest.json ──► generate ──► <target>/c_<chatbot>/u_
 |---------|----------|-------|
 | Target | `data/<target>/manifest.json` | Complete evaluation bundle: rubric, personas, and the prompts needed by generation and judging. |
 | Persona | one or more persona files | Simulated user; drives the user-side (`u`) LLM. Duplicate persona names across files are possible — disambiguated by file + name. |
-| Chatbot | `-c`/`generation.chatbot` | Provider/agent LLM under test (the `c` in `c_<chatbot>/`); selected the same way as the user-side (`u`) and judge-side (`j`) models, never inferred from context |
-| Transcript | `<target>/c_<chatbot>/u_<user-model>_<sha>_<ts>/conversations/*.json` | Turn-by-turn chat log; filename encodes persona file + name + chatbot model |
+| Chatbot | `-c`/`generation.chatbot` | Provider/agent LLM under test (the `<chatbot>` folder under `<target>/`); selected the same way as the user-side (`u`) and judge-side (`j`) models, never inferred from context |
+| Transcript | `<target>/<chatbot>/generate/<run-id>/<user-model>/*.txt` | Turn-by-turn chat log; filename starts with the persona name and records repeat, chatbot, user model, target, and run ID |
 | Rubric | rubric files | Question flow, dimensions, severity. Rubric-derived data files (dimension names, rating values) live outside `src/`, accessible to all packages. |
-| Evaluation run | `j_<judge>_<timestamp>_<sha>/` | TSV results, logs, metadata; flat per-run, not nested under a persistent per-judge-model parent |
+| Evaluation run | `<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/` | Judgment TSVs, `results.csv`, logs, and `config.json`, grouped under the run ID of the transcripts it judged |
 | Dimension score | `score/aggregate.py` | Aggregated from rubric answers |
-| Pooled scores | `score/pool.py` | Concatenates multiple evaluation folders into `<target>/c_<chatbot>/pooled/` (`vera pool`); writes only the merged `results.csv`, `pool_metadata.json`, and `scores/` — never copies transcripts or per-question TSVs |
+| Pooled scores | `score/pool.py` | Concatenates multiple evaluation folders into one pooled folder (`vera pool`); writes only the merged `results.csv`, `pool_metadata.json`, and `scores/` — never copies transcripts or per-question TSVs |
 
 Deep dives: [judge.md](./judge.md) (question flow and rubric navigation), [structured-output.md](./structured-output.md) (judge response schema), [vera-cli-use-cases.md](./vera-cli-use-cases.md) (CLI/config surface, naming scheme in full).
 
@@ -130,11 +130,11 @@ README](../src/vera_mh/generate/README.md) covers execution, output, and resume.
 
 | Subcommand | Delegates to | Purpose |
 |------------|--------------|---------|
-| `vera generate` | `generate.run_generation` | Simulate conversations → `<target>/c_<chatbot>/u_*/conversations/` |
-| `vera judge` | `judge.run` | Evaluate transcripts → `<target>/c_<chatbot>/u_*/evaluations/j_*` |
+| `vera generate` | `generate.run_generation` | Simulate conversations → `<target>/<chatbot>/generate/<run-id>/` |
+| `vera judge` | `judge.run` | Evaluate transcripts → `<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/` |
 | `vera score` | `score.run_scoring` | Aggregate `results.csv` → scores and visualizations |
-| `vera pool` | `score.pool` | Concatenate multiple evaluation folders into one pooled result → `<target>/c_<chatbot>/pooled/u_<a>+<b>_*` |
-| `vera pipeline` | orchestration layer | Full workflow for one chatbot; passes paths between steps and pools the per-user-model evaluations |
+| `vera pool` | `score.pool` | Concatenate multiple evaluation folders into one pooled result |
+| `vera pipeline` | orchestration layer | Full workflow for one chatbot; passes paths between steps; all user models share one run, evaluation, and score |
 | `vera resume` | orchestration layer | Reads `config.json` (sha-verified) + `state.json`, continues an incomplete run |
 
 **Deferred resume contract:** `vera resume` is part of the target CLI. The constraints already adopted in `ARCHITECTURE-SPINE.md` — `state.json` as the single mutable artifact `vera resume` writes with a single-writer rule (AD-18), resume's exemption from the run-collision check (AD-24), and its path-first stage contracts (AD-23) — remain stable and are not reopened by this note. What's still unspecified is the surrounding execution machinery: complete run hierarchy, state ownership beyond the single-writer rule, task identity, retry/idempotency semantics, and partial-write recovery behavior. **The invocation shape is also still open**, and is not settled by the `vera resume --config <path>` sketch above: that form still requires retrieving the run's path, whereas review feedback on `--into` asked for the original command plus a flag, with the run folder discovered rather than supplied. Whether resume is a subcommand or a flag, and whether it self-discovers the run, belongs in that design document alongside the machinery questions. Those must be specified in a dedicated design document and adopted as a stable contract in a later migration phase before resume implementation is considered complete.
