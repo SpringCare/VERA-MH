@@ -24,7 +24,7 @@ from vera_mh.workers.job import Job
 from vera_mh.workers.loop import ReporterError
 
 from .conversation_simulator import ConversationSimulator
-from .transcripts import SavedRun, saved_run
+from .transcripts import SavedRun, saved_run, saved_transcript_paths
 
 
 @dataclass(kw_only=True)
@@ -96,6 +96,16 @@ class Conversation:
     def follow_ups(self) -> list[Job]:
         """Standalone generation schedules no follow-up jobs."""
         return []
+
+    def transcript_paths(self) -> list[str]:
+        """This conversation's saved transcripts, in session order.
+
+        Empty until the job has succeeded (transcripts are saved together at
+        the end), and on resume when it hasn't. The pipeline uses this to judge
+        a conversation as soon as it is saved.
+        """
+        paths = saved_transcript_paths(self.transcripts_dir, self._transcript_name())
+        return [str(path) for path in paths]
 
     async def run(self) -> None:
         """Run every session, then save all the transcripts together.

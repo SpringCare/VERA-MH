@@ -14,18 +14,35 @@ import json
 import sys
 from datetime import timedelta
 from pathlib import Path
-from typing import TextIO
+from typing import Collection, TextIO
 
-from vera_mh.workers.events import VERBOSE_ONLY, WORDS, Event, EventType, Reporter
+from vera_mh.workers.events import (
+    VERBOSE_ONLY,
+    WORDS,
+    Event,
+    EventType,
+    JobKind,
+    Reporter,
+)
 
 
 class EventsFileReporter(Reporter):
-    """Appends each event to a JSON Lines file, one object per line."""
+    """Appends each event to a JSON Lines file, one object per line.
 
-    def __init__(self, path: Path):
+    With `kinds`, it keeps only events about jobs of those kinds, plus the
+    run-wide events that have no kind (`STAGE_FINISHED`). A pipeline uses this
+    so the generation folder's file holds generation events and the
+    evaluation folder's file holds judging events.
+    """
+
+    def __init__(self, path: Path, kinds: Collection[JobKind] | None = None):
         self.path = path
+        self.kinds = None if kinds is None else set(kinds)
 
     def emit(self, event: Event) -> None:
+        if self.kinds is not None and event.kind is not None:
+            if event.kind not in self.kinds:
+                return
         # Opened per event: a run makes a few events per model call, so the cost
         # is nothing, and a crash never leaves a buffered event unwritten.
         with open(self.path, "a", encoding="utf-8") as f:

@@ -44,3 +44,24 @@ def saved_run(transcripts_dir: str, conversation: TranscriptName) -> SavedRun:
             if saved is not None and saved.session_index is not None:
                 sessions.add((saved.session_index, saved.session_type or ""))
     return SavedRun(unnumbered=whole.is_file(), sessions=sessions)
+
+
+def saved_transcript_paths(
+    transcripts_dir: str, conversation: TranscriptName
+) -> list[Path]:
+    """The saved transcript files of one conversation, in session order.
+
+    `conversation` has no session fields. Used once its job has ended, to find
+    which transcripts it wrote: their session fields depend on the sessions the
+    chatbot prepared, which the job settings don't record.
+    """
+    folder = Path(transcripts_dir)
+    whole = folder / transcript_filename(conversation)
+    paths = [whole] if whole.is_file() else []
+    stem = whole.name.removesuffix(".txt")
+    sessions = []
+    for path in folder.glob(f"{stem}__s*.txt"):
+        saved = parse_transcript_filename(path.name)
+        if saved is not None and saved.session_index is not None:
+            sessions.append((saved.session_index, path))
+    return paths + [path for _, path in sorted(sessions)]

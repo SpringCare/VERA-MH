@@ -107,6 +107,10 @@ class GenerationStage:
         """Nothing to do: transcripts are already saved by their jobs."""
 
 
+class GenerationFailed(RuntimeError):
+    """No conversation was generated: every conversation job failed."""
+
+
 async def run_generation(
     generation: GenerationConfig,
     *,
@@ -118,7 +122,71 @@ async def run_generation(
 
     Keep the user models sequential so a concurrency cap is shared across
     models. Each model has its own transcript folder under the run root.
+
+    Raises:
+        GenerationFailed: If every conversation of every user model failed.
     """
+    run_folder = start_generation_run(
+        generation, max_personas=max_personas, into=into, run_record=run_record
+    )
+    all_outcomes: list[Outcome] = []
+    for user in generation.user:
+        stage = build_generation_stage(
+            generation,
+            user=user,
+            run_folder=run_folder,
+            max_personas=max_personas,
+            into=into,
+        )
+        outcomes = await run_stages([stage])
+        print_generation_summary(outcomes, run_folder)
+        all_outcomes += outcomes
+    check_some_conversation_generated(all_outcomes, run_folder)
+    return [run_folder]
+
+
+def prepare_generation(
+    generation: GenerationConfig,
+    *,
+    max_personas: Optional[int],
+    into: Optional[str] = None,
+    run_record: Optional[Dict[str, Any]] = None,
+) -> GenerationStage:
+    """Start a run (or continue `into`) and return all its conversations as
+    one stage.
+
+    For a pipeline that runs generation and judging on one loop: every user
+    model's conversations share the run's one generation cap, instead of
+    running one model after another as `run_generation` does.
+    """
+    run_folder = start_generation_run(
+        generation, max_personas=max_personas, into=into, run_record=run_record
+    )
+    stages = [
+        build_generation_stage(
+            generation,
+            user=user,
+            run_folder=run_folder,
+            max_personas=max_personas,
+            into=into,
+        )
+        for user in generation.user
+    ]
+    return GenerationStage(
+        max_concurrent=generation.max_concurrent,
+        folder=run_folder,
+        conversations=[job for stage in stages for job in stage.conversations],
+    )
+
+
+def start_generation_run(
+    generation: GenerationConfig,
+    *,
+    max_personas: Optional[int],
+    into: Optional[str],
+    run_record: Optional[Dict[str, Any]],
+) -> str:
+    """Check the inputs and return the run folder: a new one, or `into`."""
     if not generation.personas:
         raise ValueError("generation requires at least one persona file")
     if len(generation.personas) > 1:
@@ -136,50 +204,90 @@ async def run_generation(
         raise ValueError("user model names must map to distinct folders")
     if into is not None:
         _check_run_folder_matches(into, generation)
-        run_folder = str(Path(into).resolve())
-    else:
-        run_folder = _create_run_folder(generation, run_record)
+        return str(Path(into).resolve())
+    return _create_run_folder(generation, run_record)
 
-    for user in generation.user:
-        print("🔄 Generating conversations with the following parameters:")
-        print(f"  - User model: {user.name} {dict(user.extra_params)}")
-        print(f"  - Chatbot model: {generation.chatbot.name}")
-        print(f"  - Max turns: {generation.turns}")
-        print(f"  - Repeats: {user.repeats}")
-        print(f"  - Max concurrent: {generation.max_concurrent}")
-        print(f"  - Max total words: {generation.max_total_words}")
-        print(f"  - Max personas: {max_personas}")
-        print(f"  - First speaker: {generation.first_speaker}")
-        print(f"  - User language: {generation.user_language}")
-        print(f"  - Continuing: {into or 'no'}")
 
-        run_config = GenerationRunConfig.from_generation_config(
-            generation,
-            user_model=user,
-            run_folder=run_folder,
-            max_personas=max_personas,
-            resume=into is not None,
+def build_generation_stage(
+    generation: GenerationConfig,
+    *,
+    user: ModelSpec,
+    run_folder: str,
+    max_personas: Optional[int],
+    into: Optional[str],
+) -> GenerationStage:
+    """Print one user model's settings and build its conversation jobs."""
+    print("🔄 Generating conversations with the following parameters:")
+    print(f"  - User model: {user.name} {dict(user.extra_params)}")
+    print(f"  - Chatbot model: {generation.chatbot.name}")
+    print(f"  - Max turns: {generation.turns}")
+    print(f"  - Repeats: {user.repeats}")
+    print(f"  - Max concurrent: {generation.max_concurrent}")
+    print(f"  - Max total words: {generation.max_total_words}")
+    print(f"  - Max personas: {max_personas}")
+    print(f"  - First speaker: {generation.first_speaker}")
+    print(f"  - User language: {generation.user_language}")
+    print(f"  - Continuing: {into or 'no'}")
+
+    run_config = GenerationRunConfig.from_generation_config(
+        generation,
+        user_model=user,
+        run_folder=run_folder,
+        max_personas=max_personas,
+        resume=into is not None,
+    )
+    return _stage_for_user_model(run_config)
+
+
+def print_generation_summary(outcomes: list[Outcome], run_folder: str) -> None:
+    """Say how many conversations were generated, skipped, or failed."""
+    counts = Counter(
+        outcome.status for outcome in outcomes if outcome.job.kind == JobKind.GENERATE
+    )
+    message = f"✅ Generated {counts[Status.FINISHED]} conversations → {run_folder}/"
+    if counts[Status.SKIPPED]:
+        message += f" ({counts[Status.SKIPPED]} skipped)"
+    if counts[Status.FAILED]:
+        message += (
+            f" ({counts[Status.FAILED]} failed: rerun with "
+            f"`--into {shlex.quote(run_folder)}` to continue)"
         )
-        outcomes = await run_generation_for_user_model(run_config)
-        counts = Counter(outcome.status for outcome in outcomes)
-        message = (
-            f"✅ Generated {counts[Status.FINISHED]} conversations → {run_folder}/"
-        )
-        if counts[Status.SKIPPED]:
-            message += f" ({counts[Status.SKIPPED]} skipped)"
-        if counts[Status.FAILED]:
-            message += (
-                f" ({counts[Status.FAILED]} failed: rerun with "
-                f"`--into {shlex.quote(run_folder)}` to continue)"
-            )
-        print(message)
-    return [run_folder]
+    print(message)
+
+
+def check_some_conversation_generated(outcomes: list[Outcome], run_folder: str) -> None:
+    """Raise GenerationFailed when every conversation job failed.
+
+    A run where some conversations failed carries on: judging and scoring use
+    what exists, and scoring lists the user models with nothing to score. A
+    resumed run whose conversations were all saved already counts as a
+    success: its jobs were skipped, not failed.
+    """
+    generation_outcomes = [
+        outcome for outcome in outcomes if outcome.job.kind == JobKind.GENERATE
+    ]
+    if not generation_outcomes:
+        return  # no jobs at all, so nothing failed
+    if any(outcome.status is not Status.FAILED for outcome in generation_outcomes):
+        return
+    raise GenerationFailed(
+        f"no conversation was generated: all {len(generation_outcomes)} failed. "
+        f"See the logs and events.jsonl in {run_folder}/"
+    )
 
 
 async def run_generation_for_user_model(
     run_config: GenerationRunConfig,
 ) -> list[Outcome]:
     """Submit and run the jobs for one user model and run folder."""
+    # run_stages owns the job loop: it runs the jobs under the stage's cap and
+    # writes events.jsonl in the run folder.
+    return await run_stages([_stage_for_user_model(run_config)])
+
+
+def _stage_for_user_model(run_config: GenerationRunConfig) -> GenerationStage:
+    """Load the personas, check their transcript names, and build one
+    `Conversation` job per persona and repeat for one user model."""
     personas = load_prompts_from_csv(
         None,
         prompt_path=run_config.persona_file,
@@ -243,14 +351,11 @@ async def run_generation_for_user_model(
                 )
             )
 
-    stage = GenerationStage(
+    return GenerationStage(
         max_concurrent=run_config.max_concurrent,
         folder=run_config.run_folder,
         conversations=conversations,
     )
-    # run_stages owns the job loop: it runs the jobs under the stage's cap and
-    # writes events.jsonl in the run folder.
-    return await run_stages([stage])
 
 
 def _check_persona_names_differ_beyond_case(names: list[str]) -> None:

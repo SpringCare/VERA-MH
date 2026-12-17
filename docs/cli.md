@@ -227,7 +227,9 @@ directories for all three. For a multi-model evaluation, `scores.json` includes
 in `missing_user_models`. Use `vera pool` to combine separate evaluations. See
 [pipeline input resolution](pipeline.md).
 
-Conversations that fail to generate don't stop the pipeline: it judges and scores the ones that exist. A user model with no conversations is skipped with a warning and listed in `missing_user_models`. To fill the gaps, rerun generation with `--into <run>`, then judge and score again.
+Generation and judging run on one job loop: each conversation is judged as soon as its transcripts are saved, under judging's own `max_concurrent`, while other conversations are still being generated. The generation run folder's `events.jsonl` records generation events and the evaluation folder's records judging events. The pipeline judges every conversation it generates; `--sample` limits the personas generated.
+
+Conversations that fail to generate don't stop the pipeline: it judges and scores the ones that exist. A user model with no conversations is listed in `missing_user_models`. To fill the gaps, rerun generation with `--into <run>`, then judge and score again. If no conversation is generated at all, `vera pipeline` and `vera generate` print `vera: error: no conversation was generated` and exit with status 1; the pipeline then skips scoring.
 
 ## Continuing an interrupted run: `--into`
 
