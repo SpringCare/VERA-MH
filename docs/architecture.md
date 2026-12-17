@@ -43,6 +43,7 @@ data/<target>/manifest.json ──► generate ──► <target>/<chatbot>/gene
 | Chatbot | `-c`/`generation.chatbot` | Provider/agent LLM under test (the `<chatbot>` folder under `<target>/`); selected the same way as the user-side (`u`) and judge-side (`j`) models, never inferred from context |
 | Transcript | `<target>/<chatbot>/generate/<run-id>/<user-model>/*.txt` | Turn-by-turn chat log; filename starts with the persona name and records repeat, chatbot, user model, target, and run ID |
 | Rubric | rubric files | Question flow, dimensions, severity. Rubric-derived data files (dimension names, rating values) live outside `src/`, accessible to all packages. |
+| Pipeline record | `<target>/<chatbot>/generate/<run-id>/pipeline.json` | Written once by `vera pipeline`, before any job starts: the evaluation ID it judges into, so `vera pipeline --into <run>` continues that exact evaluation |
 | Evaluation run | `<target>/<chatbot>/evaluate/<run-id>/<evaluation-id>/` | Judgment TSVs, `results.csv`, logs, and `config.json`, grouped under the run ID of the transcripts it judged |
 | Dimension score | `score/aggregate.py` | Aggregated from rubric answers |
 | Pooled scores | `score/pool.py` | Concatenates multiple evaluation folders into one pooled folder (`vera pool`); writes only `config.json` and `config.json.sha256`, the merged `results.csv`, `pool_metadata.json`, and `scores/` — never copies transcripts or per-question TSVs |

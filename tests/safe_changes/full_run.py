@@ -683,7 +683,7 @@ def outputs(output: Path, work: Path) -> dict[str, str]:
 
     Folder names lose their timestamps and files their random tags; contents lose
     the work folder's and the repository's paths, and timestamps. Logs and charts
-    aren't compared, nor `events.jsonl`.
+    aren't compared, nor `events.jsonl` or `pipeline.json`.
     """
     found: dict[str, str] = {}
     output = output.resolve()
@@ -701,6 +701,9 @@ def outputs(output: Path, work: Path) -> dict[str, str]:
         # The run record's hash covers absolute paths, which here are the
         # temporary work folder's, so it differs on every run.
         if path.name == "config.json.sha256":
+            continue
+        # Only the evaluation ID, which is a time plus that same kind of hash.
+        if path.name == "pipeline.json":
             continue
         recorded = path
         for parent in path.parents:

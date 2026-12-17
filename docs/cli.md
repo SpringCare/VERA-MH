@@ -256,7 +256,14 @@ uv run vera judge -j gpt-5.4:1 --judge-params reasoning_effort=low \
 - **You supply the path.** Nothing auto-discovers your last run yet. `--into` fails if the folder doesn't exist, so a typo can't silently start a fresh run.
 - **It works with `--config` too**, and is not recorded in the run's config: a run finished across two invocations is the same run.
 
-This is a stateless, per-stage skip that works out what's left from the files on disk. It is deliberately not called `--resume`; that name is reserved for the planned `vera resume` (see [Not built yet](#not-built-yet)). `vera pipeline` does not take `--into`; continue each stage with its own command.
+This is a stateless, per-stage skip that works out what's left from the files on disk. It is deliberately not called `--resume`; that name is reserved for the planned `vera resume` (see [Not built yet](#not-built-yet)). `vera pipeline` takes `--into` too, pointed at the generation run it created:
+
+```bash
+uv run vera pipeline --config my-pipeline.json \
+  --into output/<target>/<chatbot>/generate/<run-id>
+```
+
+It continues that run and the evaluation the pipeline recorded in the run's `pipeline.json` (written before any job starts): saved conversations and finished evaluations are skipped, the rest run on one loop, and the score is rebuilt from every evaluation in the folder. A run made by `vera generate` has no `pipeline.json`, so `vera pipeline --into` refuses it; continue it with `vera generate --into`, then judge and score it.
 
 ## Model parameters and reasoning effort
 
