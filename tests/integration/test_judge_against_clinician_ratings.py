@@ -226,8 +226,16 @@ class TestJudgeAgainstClinicianRatings:
 
         # External transcripts are judged into
         # <output>/<target>/<chatbot>/evaluate/<input folder>/<evaluation id>/
-        run_group = output_dir / "SI" / "clinician-fixtures" / "evaluate"
-        output_folders = list((run_group / conversations_dir.name).iterdir())
+        run_group = output_dir.joinpath(
+            "SI", "clinician-fixtures", "evaluate", conversations_dir.name
+        )
+        if not run_group.is_dir():
+            pytest.fail(
+                f"Expected evaluation directory at {run_group}.\n"
+                f"stdout: {result.stdout}\n"
+                f"stderr: {result.stderr}"
+            )
+        output_folders = list(run_group.iterdir())
         if len(output_folders) != 1:
             pytest.fail(f"Expected one evaluation folder, found {output_folders}")
         output_folder = output_folders[0]
