@@ -2,7 +2,8 @@
 
 A job is plain data (paths, model names, indices) plus three methods; see
 `workers/job.py`.
-A stage creates a `JobLoop`, adds its jobs with `submit`, and awaits `run`.
+`run_stages` (`vera_mh/run.py`) is the one place that creates a `JobLoop`, adds
+every stage's jobs with `submit`, and awaits `run`.
 Each job kind (`generate`, `judge`) has its own concurrency cap. `run`
 also starts each finished job's follow-ups (the next session of a
 conversation, or a finished conversation's evaluations) as soon as it finishes.

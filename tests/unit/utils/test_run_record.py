@@ -31,6 +31,7 @@ from vera_mh.utils.run_record import (
 from vera_mh.utils.run_root import create_run_root
 from vera_mh.vera_cli import config as cli_config
 from vera_mh.vera_cli import generate, judge
+from vera_mh.workers.loop import JobLoop
 
 
 @pytest.fixture(autouse=True)
@@ -147,9 +148,7 @@ def test_a_missing_input_stops_a_rerun(tmp_path: Path) -> None:
 def test_shared_run_records_every_user_model(tmp_path: Path) -> None:
     """The shared run record describes all of its user-model folders."""
     with (
-        patch.object(
-            generation_domain.JobLoop, "run", new_callable=AsyncMock, return_value=[]
-        ),
+        patch.object(JobLoop, "run", new_callable=AsyncMock, return_value=[]),
         patch.object(generation_domain, "load_prompts_from_csv", return_value=[]),
     ):
         vera.main(
@@ -223,9 +222,7 @@ async def test_generation_writes_the_record_with_the_folder_time(
     run_config = _run_config(tmp_path, user=[_model("claude-sonnet-5")])
     record = build_run_record(run_config)
     with (
-        patch.object(
-            generation_domain.JobLoop, "run", new_callable=AsyncMock, return_value=[]
-        ),
+        patch.object(JobLoop, "run", new_callable=AsyncMock, return_value=[]),
         patch.object(generation_domain, "load_prompts_from_csv", return_value=[]),
     ):
         await generation_domain.run_generation(

@@ -14,10 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from vera_mh.run import run_stages
 from vera_mh.utils.config_schema import GenerationConfig, ModelSpec
-from vera_mh.utils.debug import is_debug
 from vera_mh.utils.naming import (
-    EVENTS_FILE,
     TranscriptName,
     check_transcript_name_fits,
     dated_output_id,
@@ -34,9 +33,7 @@ from vera_mh.utils.run_record import (
 )
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
-from vera_mh.workers.job import Outcome, Status
-from vera_mh.workers.loop import JobLoop
-from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
+from vera_mh.workers.job import Job, Outcome, Status
 
 from .conversation import Conversation
 from .utils import load_prompts_from_csv
@@ -86,6 +83,28 @@ class GenerationRunConfig:
             first_speaker=generation.first_speaker,
             sessions=generation.sessions,
         )
+
+
+@dataclass(kw_only=True)
+class GenerationStage:
+    """One user model's conversations, as a stage that `run_stages` runs.
+
+    Each conversation saves its own transcripts, so generation has no step to
+    run once every job has ended.
+    """
+
+    max_concurrent: int | None  # conversations running at once; None: no limit
+    folder: str  # the run folder, which holds this run's events.jsonl
+    conversations: list[Conversation]
+    kind: JobKind = JobKind.GENERATE
+    cap_per_group: bool = False  # generation has one cap for all its jobs
+
+    def jobs(self) -> list[Job]:
+        """One job per persona and repeat."""
+        return list(self.conversations)
+
+    def finish(self, outcomes: list[Outcome]) -> None:
+        """Nothing to do: transcripts are already saved by their jobs."""
 
 
 async def run_generation(
@@ -203,17 +222,10 @@ async def run_generation_for_user_model(
         "model": run_config.chatbot.name,
         "name": run_config.chatbot.name,
     }
-    loop = JobLoop(
-        {JobKind.GENERATE: run_config.max_concurrent},
-        reporters=[
-            PlainLineReporter(verbose=is_debug()),
-            EventsFileReporter(Path(run_config.run_folder) / EVENTS_FILE),
-        ],
-        stage="generate",
-    )
+    conversations = []
     for persona in personas:
         for run_number in range(1, user_model.repeats + 1):
-            loop.submit(
+            conversations.append(
                 Conversation(
                     persona_name=persona["Name"],
                     persona_prompt=persona["prompt"],
@@ -231,7 +243,14 @@ async def run_generation_for_user_model(
                 )
             )
 
-    return await loop.run()
+    stage = GenerationStage(
+        max_concurrent=run_config.max_concurrent,
+        folder=run_config.run_folder,
+        conversations=conversations,
+    )
+    # run_stages owns the job loop: it runs the jobs under the stage's cap and
+    # writes events.jsonl in the run folder.
+    return await run_stages([stage])
 
 
 def _check_persona_names_differ_beyond_case(names: list[str]) -> None:

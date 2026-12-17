@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **One owner of the job loop**—`vera generate` and `vera judge` now describe their jobs as a `GenerationStage` or `JudgingStage` and run them through `run_stages` (`vera_mh/run.py`), the one place that creates a `JobLoop`. Output, events, and when jobs run are unchanged; this prepares the pipeline to run both stages on one loop.
 - **Judging skips user models with no conversations**—When every conversation for a user model fails to generate, judging a generated run (`vera judge` or `vera pipeline`) skips that model with a warning instead of stopping with "No .txt files found". The score lists it in `missing_user_models`.
 - **Combined and per-user-model scores**—The pipeline writes one combined score from all evaluation rows in the run, with a `by_user_model` breakdown in `scores.json`. The report lists user models with no judgment rows in `missing_user_models`. Use `vera pool` to combine separate evaluations.
 

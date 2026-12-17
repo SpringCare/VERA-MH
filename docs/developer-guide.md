@@ -30,13 +30,14 @@ flowchart LR
 
 | Stage | What it does | Where to read next |
 |---|---|---|
-| Generate | Loads persona prompts and creates one run folder per user model. One `Conversation` job covers a persona and repeat. It runs the sessions in order with the same clients and saves one transcript per session, all together once every session succeeds. | [Generation call chain and data types](../src/vera_mh/generate/README.md) |
+| Generate | Loads persona prompts and creates one run folder, with a transcript subfolder for each user model. One `Conversation` job covers a persona and repeat. It runs the sessions in order with the same clients and saves all session transcripts together once every session succeeds. | [Generation call chain and data types](../src/vera_mh/generate/README.md) |
 | Judge | Creates one `Evaluation` job per transcript, judge model, and instance. Each job walks the rubric and writes a TSV. The stage builds `results.csv` and `answers.tsv` from the saved evaluations. | [Judging call chain and outputs](../src/vera_mh/judge/README.md) |
-| Score and pool | Scoring reads ratings from `results.csv`. With multiple user models, the pipeline also combines their evaluation rows and scores the pooled result for the headline number. | [Scoring and pooling](scoring.md) |
+| Score and pool | Scoring reads ratings from `results.csv`. All user models share one evaluation, so scoring writes one combined score, plus a `by_user_model` breakdown when a run has several user models. `vera pool` combines separate evaluations. | [Scoring and pooling](scoring.md) |
 
 Generation and judging share [`JobLoop`](../src/vera_mh/workers/loop.py) for
-concurrency, completion checks, and reporting. Each creates a loop for its
-own run folder. The loop reports job progress in the terminal and
+concurrency, completion checks, and reporting. Each describes its jobs as a
+stage, and `run_stages` in `vera_mh/run.py` creates the loop for that stage's
+folder. The loop reports job progress in the terminal and
 writes `events.jsonl` through its reporters. On `--into`, generation checks
 saved transcripts and judging checks for each evaluation's TSV. New run
 folders also record the resolved settings and input checksums in

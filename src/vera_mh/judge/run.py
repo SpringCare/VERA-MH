@@ -14,17 +14,17 @@ conventions out of the domain.
 from __future__ import annotations
 
 import shlex
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
+from vera_mh.run import run_stages
 from vera_mh.utils.config_schema import JudgingConfig
 from vera_mh.utils.conversation_layout import resolve_conversation_input
-from vera_mh.utils.debug import is_debug
 from vera_mh.utils.judge_results import build_dataframe_from_tsv_files
 from vera_mh.utils.naming import (
-    EVENTS_FILE,
     RESULTS_FILE,
     dated_output_id,
     evaluation_parent,
@@ -42,14 +42,52 @@ from vera_mh.utils.run_record import (
 )
 from vera_mh.utils.run_root import create_run_root, run_started_at
 from vera_mh.workers.events import JobKind
-from vera_mh.workers.job import Outcome, Status
-from vera_mh.workers.loop import JobLoop
-from vera_mh.workers.reporters import EventsFileReporter, PlainLineReporter
+from vera_mh.workers.job import Job, Outcome, Status
 
 from .answers import conversation_answers_dir, write_answers_tsv
 from .evaluation import Evaluation
 from .rubric_config import RubricConfig, load_conversations
 from .utils import add_persona_columns_to_dataframe
+
+
+@dataclass(kw_only=True)
+class JudgingStage:
+    """One evaluation folder's judging, as a stage that `run_stages` runs.
+
+    Its jobs are one evaluation per conversation, judge model, and instance.
+    Once every job has ended, `finish` builds the folder's `results.csv` and
+    `answers.tsv` from the evaluations on disk, and keeps results.csv's rows in
+    `results` for the caller.
+    """
+
+    max_concurrent: int | None  # evaluations running at once; None: no limit
+    cap_per_group: bool  # --per-judge: the cap applies to each judge model alone
+    folder: str  # the evaluation folder, which holds its events.jsonl
+    evaluations: list[Evaluation]
+    # What results.csv needs: the rubric's question order and persona columns.
+    question_order: List[str]
+    personas: List[str]
+    persona_annotation_columns: List[str]
+    kind: JobKind = JobKind.JUDGE
+    results: List[Dict[str, Any]] = field(default_factory=list)  # set by finish()
+
+    def jobs(self) -> list[Job]:
+        """One job per conversation, judge model, and instance."""
+        return list(self.evaluations)
+
+    def finish(self, outcomes: list[Outcome]) -> None:
+        """Write the folder's results and print how judging went."""
+        self.results = _write_results(
+            self.folder,
+            self.question_order,
+            self.personas,
+            self.persona_annotation_columns,
+        )
+        # Count only judging's own jobs: a run can hold other stages' jobs too.
+        judging_outcomes = [
+            outcome for outcome in outcomes if outcome.job.kind == self.kind
+        ]
+        _print_summary(judging_outcomes, self.folder)
 
 
 async def run_judging(
@@ -204,28 +242,19 @@ async def run_judging(
         f"🔍 Judging {len(conversations)} conversations: {len(evaluations)} evaluations"
     )
 
-    loop = JobLoop(
-        {JobKind.JUDGE: config.max_concurrent},
-        # --per-judge: each judge model gets the cap on its own
-        cap_per_group={JobKind.JUDGE} if config.per_judge else set(),
-        reporters=[
-            PlainLineReporter(verbose=is_debug()),
-            EventsFileReporter(Path(output_folder) / EVENTS_FILE),
-        ],
-        stage="judge",
+    stage = JudgingStage(
+        max_concurrent=config.max_concurrent,
+        cap_per_group=config.per_judge,
+        folder=output_folder,
+        evaluations=evaluations,
+        question_order=rubric_config.question_order,
+        personas=list(config.personas),
+        persona_annotation_columns=list(config.persona_annotation_columns),
     )
-    for evaluation in evaluations:
-        loop.submit(evaluation)
-    outcomes = await loop.run()
-
-    results = _write_results(
-        output_folder,
-        rubric_config.question_order,
-        list(config.personas),
-        list(config.persona_annotation_columns),
-    )
-    _print_summary(outcomes, output_folder)
-    return results, output_folder
+    # run_stages owns the job loop: it runs the evaluations under the stage's
+    # cap, writes events.jsonl in the evaluation folder, then calls finish().
+    await run_stages([stage])
+    return stage.results, output_folder
 
 
 def _create_run_folder(

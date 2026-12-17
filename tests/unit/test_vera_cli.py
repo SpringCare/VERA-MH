@@ -16,6 +16,7 @@ from vera_mh.vera_cli import (
     config as cli_config,
 )
 from vera_mh.vera_cli import generate, targets
+from vera_mh.workers.loop import JobLoop
 
 
 @pytest.fixture(autouse=True)
@@ -275,9 +276,7 @@ def test_generation_hands_the_resolved_config_to_the_domain() -> None:
 def test_each_user_model_gets_one_job_loop(tmp_path: Path) -> None:
     manifest = _write_target(tmp_path, persona_count=2)
     with (
-        patch.object(
-            generation_domain.JobLoop, "run", autospec=True, return_value=[]
-        ) as run_loop,
+        patch.object(JobLoop, "run", autospec=True, return_value=[]) as run_loop,
         patch.object(
             generation_domain,
             "load_prompts_from_csv",

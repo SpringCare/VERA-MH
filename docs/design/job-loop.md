@@ -97,25 +97,21 @@ class Job(Protocol):
 
 ### Each stage
 
-A stage only submits its first jobs and runs the loop:
+A stage only describes its first jobs and what to do once every job has ended. `run_stages` (`vera_mh/run.py`) creates the loop, submits the jobs, and calls `finish`:
 
 ```python
 # generate/run.py
-loop = JobLoop({JobKind.GENERATE: max_concurrent}, reporters=reporters, stage="generate")
-for persona in personas:
-    for repeat in repeats:
-        loop.submit(Conversation(persona, repeat, session_types=config.sessions,
-                                 run_dir=run_dir))
-outcomes = await loop.run()          # the reporters have already shown each job and the totals
+conversations = [Conversation(persona, repeat, session_types=config.sessions, run_dir=run_dir)
+                 for persona in personas for repeat in repeats]
+outcomes = await run_stages([GenerationStage(max_concurrent=cap, folder=run_dir,
+                                             conversations=conversations)])
 
 # judge/run.py
-loop = JobLoop({JobKind.JUDGE: max_concurrent}, reporters=reporters, stage="judge")
-for conversation in conversations:
-    for judge in judges:
-        for instance in judge.instances:
-            loop.submit(Evaluation(conversation, judge, instance, run_dir))
-outcomes = await loop.run()
-write_results_csv(run_dir)
+evaluations = [Evaluation(conversation, judge, instance, run_dir)
+               for conversation in conversations for judge in judges
+               for instance in judge.instances]
+stage = JudgingStage(max_concurrent=cap, folder=run_dir, evaluations=evaluations, ...)
+await run_stages([stage])            # finish() writes results.csv
 ```
 
 Generation submits one `Conversation` for each persona and repeat. `Conversation.run()` runs its sessions in order on one chatbot client. Standalone generation submits no follow-ups and runs one user-model folder at a time. `Evaluation.run()` judges one conversation with one judge instance. One `JobLoop` replaces both queue-and-worker pools.
