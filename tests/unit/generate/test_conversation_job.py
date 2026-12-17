@@ -1,6 +1,7 @@
 """Tests for the Conversation job's inputs and completion rules."""
 
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
@@ -128,4 +129,35 @@ async def test_a_failed_session_saves_no_transcripts(tmp_path: Path) -> None:
 
     assert list(transcripts.glob("*.txt*")) == []
     # So a resumed run reruns the whole conversation.
+    assert not _conversation(transcripts).done()
+
+
+async def test_a_failed_rename_leaves_no_transcripts(tmp_path: Path) -> None:
+    """If renaming session 2's transcript fails, session 1's is removed again."""
+    transcripts = tmp_path / "conversations"
+    job = _conversation(transcripts, resume=False)
+    user_llm = MockLLM(role=Role.USER, responses=["user response"] * 4)
+    chatbot_llm = MockLLM(role=Role.CHATBOT, responses=["chatbot response"] * 4)
+    real_replace = os.replace
+    renames = 0
+
+    def fail_second_rename(source: str, destination: str) -> None:
+        nonlocal renames
+        renames += 1
+        if renames == 2:
+            raise OSError("disk full")
+        real_replace(source, destination)
+
+    with (
+        patch(
+            "vera_mh.generate.conversation.LLMFactory.create_llm",
+            side_effect=[user_llm, chatbot_llm],
+        ),
+        patch("vera_mh.utils.conversation_utils.os.replace", fail_second_rename),
+    ):
+        with pytest.raises(OSError, match="disk full"):
+            await job.run()
+
+    assert renames == 2
+    assert list(transcripts.glob("*.txt*")) == []
     assert not _conversation(transcripts).done()

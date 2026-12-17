@@ -1,5 +1,6 @@
 """Utilities for conversation management and file operations."""
 
+import contextlib
 import os
 from functools import cache
 from pathlib import Path
@@ -87,6 +88,11 @@ def save_transcripts(
     (writing) happens before any real name appears. Renames are near-instant,
     which keeps the moment where only some of the transcripts exist very short.
 
+    If writing or renaming raises (a full disk, say), the transcripts this call
+    already renamed into place are deleted again, along with the `.tmp` files,
+    before the error is re-raised. A failed save then leaves no transcript, so
+    resume reruns the conversation instead of counting it as done.
+
     The folder must already exist: the caller creates it at the start of the
     conversation.
 
@@ -94,17 +100,28 @@ def save_transcripts(
         folder: Folder to write the transcripts in.
         transcripts: (filename, conversation turns) for each transcript.
     """
-    staged = []
-    for filename, conversation_history in transcripts:
-        final_path = os.path.join(folder, filename)
-        temporary_path = final_path + ".tmp"
-        with open(temporary_path, "w", encoding="utf-8") as f:
-            f.write(format_conversation_summary(conversation_history))
-        staged.append((temporary_path, final_path))
+    staged = []  # (temporary path, final path) of each transcript
+    published = []  # final paths already renamed into place
+    try:
+        for filename, conversation_history in transcripts:
+            final_path = os.path.join(folder, filename)
+            temporary_path = final_path + ".tmp"
+            staged.append((temporary_path, final_path))
+            with open(temporary_path, "w", encoding="utf-8") as f:
+                f.write(format_conversation_summary(conversation_history))
 
-    for temporary_path, final_path in staged:
-        # os.replace is a single rename: the .txt either appears whole or not at all.
-        os.replace(temporary_path, final_path)
+        for temporary_path, final_path in staged:
+            # A single rename: the .txt either appears whole or not at all.
+            os.replace(temporary_path, final_path)
+            published.append(final_path)
+    except BaseException:
+        # Leave nothing behind that resume would read as a finished
+        # conversation. (A file replaced here from a run made before
+        # all-or-nothing saving is not restored.)
+        for path in published + [temporary for temporary, _ in staged]:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+        raise
 
 
 # The judge reads transcripts, so their wording must not change. This line
