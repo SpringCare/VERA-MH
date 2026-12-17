@@ -78,7 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation and development workflow
 
-- **Roadmap after the stage-first layout**—The roadmap marks the data-contracts step and the finished Traceability items done, records the decision to judge partial generations, and drops the pipeline-pools entry. `docs/architecture.md` shows the shipped `<target>/<chatbot>/{generate,evaluate,score}/` layout.
+- **Roadmap reorganized**—`docs/roadmap.md` now opens with what's left for 2.1, keeps only open items in the phases and backlog, and lists finished work in Completed as one line each with its PRs. `docs/architecture.md` shows the shipped `<target>/<chatbot>/{generate,evaluate,score}/` layout.
 - **Full-run replay folder**—The full saved run now lives in `output/full_run_saved/`, apart from other local runs, which the check would otherwise read as part of it. See [docs/full-run-replay.md](docs/full-run-replay.md).
 - **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.
 - **Generation workflow guide**—The [generation README](src/vera_mh/generate/README.md) describes the job-loop call chain, per-model output files, and how to continue an interrupted run.
