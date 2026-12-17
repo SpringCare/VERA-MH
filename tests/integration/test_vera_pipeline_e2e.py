@@ -277,6 +277,111 @@ def test_pipeline_exits_non_zero_when_no_conversation_was_generated(
 
 
 @pytest.mark.integration
+@pytest.mark.timeout(60)
+def test_pipeline_into_finishes_judging_without_regenerating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interrupted after the transcript was saved but before judging finished,
+    `--into` reuses the conversation, judges it into the same evaluation, and
+    rebuilds the score."""
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    config = tmp_path / "pipeline.json"
+    config.write_text(
+        json.dumps(
+            _config(
+                tmp_path / "output",
+                chatbot="mock-bot",
+                user_models=["mock-user"],
+                judge_models=["mock-judge"],
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    def judge_down(**kwargs) -> MockLLM:
+        if kwargs["role"] not in (Role.USER, Role.CHATBOT):
+            raise RuntimeError("judge unavailable")
+        return _mock_llm(**kwargs)
+
+    # First run: the conversation is saved, every evaluation fails, so there
+    # is no results.csv to score and the command stops there.
+    with patch.object(LLMFactory, "create_llm", side_effect=judge_down):
+        with pytest.raises(FileNotFoundError):
+            vera.main(["pipeline", "--config", str(config), "--sample", "1"])
+
+    chatbot_dir = tmp_path / "output" / "SI" / "mock-bot"
+    (run_folder,) = (chatbot_dir / "generate").iterdir()
+    (evaluation,) = (chatbot_dir / "evaluate" / run_folder.name).iterdir()
+    (transcript,) = (run_folder / "mock-user").glob("*.txt")
+    saved_text = transcript.read_text(encoding="utf-8")
+    assert not (evaluation / "results.csv").exists()
+
+    roles_created = []
+
+    def recording(**kwargs) -> MockLLM:
+        roles_created.append(kwargs["role"])
+        return _mock_llm(**kwargs)
+
+    with patch.object(LLMFactory, "create_llm", side_effect=recording):
+        exit_code = vera.main(
+            [
+                "pipeline",
+                "--config",
+                str(config),
+                "--sample",
+                "1",
+                "--into",
+                str(run_folder),
+            ]
+        )
+    assert exit_code == 0
+
+    # The conversation was skipped, not regenerated.
+    assert Role.USER not in roles_created
+    assert transcript.read_text(encoding="utf-8") == saved_text
+    # Judged into the recorded evaluation: still one run and one evaluation.
+    assert list((chatbot_dir / "generate").iterdir()) == [run_folder]
+    assert list((chatbot_dir / "evaluate" / run_folder.name).iterdir()) == [evaluation]
+    with open(evaluation / "results.csv", newline="", encoding="utf-8") as f:
+        assert len(list(csv.DictReader(f))) == 1
+    (score,) = (chatbot_dir / "score" / run_folder.name).iterdir()
+    assert score.name == evaluation.name
+    assert "vera_score" in json.loads((score / "scores.json").read_text())["aggregates"]
+
+
+@pytest.mark.integration
+def test_pipeline_into_refuses_a_run_not_made_by_the_pipeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv(cli_config.VERA_RUN_CONFIG_ENV, raising=False)
+    generated_run = tmp_path / "generated-run"
+    generated_run.mkdir()
+
+    with patch.object(LLMFactory, "create_llm") as create_llm:
+        with pytest.raises(SystemExit) as refused:
+            vera.main(
+                [
+                    "pipeline",
+                    "-c",
+                    "mock-bot",
+                    "-u",
+                    "mock-user",
+                    "-j",
+                    "mock-judge",
+                    "--target",
+                    "SI",
+                    "--into",
+                    str(generated_run),
+                ]
+            )
+    assert refused.value.code == 2
+    assert "was not started by vera pipeline" in capsys.readouterr().err
+    create_llm.assert_not_called()
+
+
+@pytest.mark.integration
 def test_external_evaluation_with_evaluate_in_destination(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

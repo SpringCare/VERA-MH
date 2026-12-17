@@ -11,6 +11,9 @@ from urllib.parse import unquote
 RUN_CONFIG_FILE = "config.json"
 RUN_CONFIG_HASH_FILE = "config.json.sha256"
 EVENTS_FILE = "events.jsonl"
+# In a generation run made by `vera pipeline`: the evaluation it judges into,
+# so `vera pipeline --into <run>` continues that exact evaluation.
+PIPELINE_FILE = "pipeline.json"
 LOGS_DIR = "logs"
 RESULTS_FILE = "results.csv"
 ANSWERS_DIR_NAME = "answers"

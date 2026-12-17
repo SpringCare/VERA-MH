@@ -59,7 +59,11 @@ from vera_mh.generate.run import (
     print_generation_summary,
 )
 from vera_mh.judge.run import prepare_judging
-from vera_mh.pipeline import generate_and_judge
+from vera_mh.pipeline import (
+    generate_and_judge,
+    record_pipeline_evaluation,
+    recorded_evaluation_folder,
+)
 from vera_mh.score import run_scoring
 from vera_mh.utils.config_schema import (
     InvocationConfig,
@@ -356,11 +360,24 @@ async def _generate_judge_and_score(pipeline_run: PipelineRun) -> str:
     The evaluation folder is created before generation starts, so it exists
     even when every conversation fails; in that case this raises
     `GenerationFailed` before scoring.
+
+    With `--into <run>`, it continues that run and the evaluation recorded in
+    its `pipeline.json`: saved conversations and finished evaluations are
+    skipped, the rest run, and the score is rebuilt from every evaluation.
     """
     run_config = pipeline_run.generation
     generation = run_config.generation
     assert generation is not None  # generate.resolve_configs always sets it
     into = run_config.invocation.into
+    # --into continues the evaluation this pipeline recorded. Read it before
+    # anything runs, so a run made by `vera generate` is refused up front.
+    evaluation_to_continue = None
+    if into is not None:
+        try:
+            evaluation_to_continue = recorded_evaluation_folder(into)
+        except FileNotFoundError as error:
+            raise ConfigError(str(error)) from error
+
     generation_stage = prepare_generation(
         generation,
         max_personas=run_config.invocation.sample,
@@ -373,11 +390,16 @@ async def _generate_judge_and_score(pipeline_run: PipelineRun) -> str:
     judging = _judging_config(pipeline_run, run_folder)
     judging_stage = await prepare_judging(
         judging,
+        # On --into, prepare_judging checks the judges and rubric still match.
+        into=evaluation_to_continue,
         run_record=build_run_record(
             RunConfig(invocation=run_config.invocation, judging=judging)
         ),
         transcripts_ready=False,
     )
+    if into is None:
+        # Before any job starts, so this run can be continued with --into.
+        record_pipeline_evaluation(run_folder, judging_stage.folder)
 
     outcomes = await generate_and_judge(generation_stage, judging_stage)
     print_generation_summary(outcomes, run_folder)
@@ -480,4 +502,5 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         parser,
         handler=run,
         sample_help="Debug-only cap on personas loaded per file",
+        into_group=parser.add_mutually_exclusive_group(),
     )
