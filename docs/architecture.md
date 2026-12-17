@@ -125,7 +125,7 @@ rather than to a script entry point.
 
 For generation, `vera_cli.generate` passes a resolved `GenerationConfig` to
 `generate.run_generation`. The domain creates one run per user model and
-submits its conversation jobs to `JobLoop`. The [generation
+hands its conversation jobs to `run_stages`, which runs them on a `JobLoop`. The [generation
 README](../src/vera_mh/generate/README.md) covers execution, output, and resume.
 
 | Subcommand | Delegates to | Purpose |

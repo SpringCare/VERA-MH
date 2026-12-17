@@ -7,9 +7,10 @@ each stage for its first jobs, runs them all under the caps the stages set, and
 then lets each stage finish (judging writes `results.csv`, say). The CLI never
 calls the loop; stages never create one.
 
-Standalone generation and judging each create their own `JobLoop`.
-`run_stages` is for the future pipeline integration that will submit both
-stages to a single loop. See docs/design/job-loop.md.
+`vera generate` runs one `GenerationStage` per user model, one after another,
+and `vera judge` runs one `JudgingStage`. `vera pipeline` still runs them in
+sequence; submitting both stages to a single loop comes next. See
+docs/design/job-loop.md.
 """
 
 from __future__ import annotations

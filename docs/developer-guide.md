@@ -35,8 +35,9 @@ flowchart LR
 | Score and pool | Scoring reads ratings from `results.csv`. With multiple user models, the pipeline also combines their evaluation rows and scores the pooled result for the headline number. | [Scoring and pooling](scoring.md) |
 
 Generation and judging share [`JobLoop`](../src/vera_mh/workers/loop.py) for
-concurrency, completion checks, and reporting. Each creates a loop for its
-own run folder. The loop reports job progress in the terminal and
+concurrency, completion checks, and reporting. Each describes its jobs as a
+stage, and `run_stages` in `vera_mh/run.py` creates the loop for that stage's
+folder. The loop reports job progress in the terminal and
 writes `events.jsonl` through its reporters. On `--into`, generation checks
 saved transcripts and judging checks for each evaluation's TSV. New run
 folders also record the resolved settings and input checksums in
