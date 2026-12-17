@@ -100,5 +100,5 @@ conversation that failed starts again from its first turn.
   whose transcripts are already present.
 - A resumed conversation creates new clients. If the chatbot keeps history
   server-side, the remaining sessions start with a new history. The
-  [roadmap](../../../docs/roadmap.md#generation-on-the-job-loop) tracks restoring
+  [roadmap](../../../docs/roadmap.md#generation) tracks restoring
   that history and reconciling the configured and prepared session lists.
