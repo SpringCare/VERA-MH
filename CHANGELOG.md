@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Runtime, CLI, and pipeline
 
+- **Judging skips user models with no conversations**—When every conversation for a user model fails to generate, judging a generated run (`vera judge` or `vera pipeline`) skips that model with a warning instead of stopping with "No .txt files found". The score lists it in `missing_user_models`.
 - **Combined and per-user-model scores**—The pipeline writes one combined score from all evaluation rows in the run, with a `by_user_model` breakdown in `scores.json`. The report lists user models with no judgment rows in `missing_user_models`. Use `vera pool` to combine separate evaluations.
 
 - **One run for all user models**—A generation writes every configured user model under a single run ID. Judging the generation root covers every model and records `user_model` on its results rows. Resuming an evaluation requires the same user model selection.
@@ -79,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Documentation and development workflow
 
 - **Roadmap reorganized**—`docs/roadmap.md` now opens with what's left for 2.1, keeps only open items in the phases and backlog, and lists finished work in Completed as one line each with its PRs. `docs/architecture.md` shows the shipped `<target>/<chatbot>/{generate,evaluate,score}/` layout.
+- **Artifact names in one place**—The `scores/` folder, `results.csv`, `events.jsonl`, and the risk chart are referenced through the `vera_mh.utils.naming` constants (new: `SCORES_DIR`) instead of string literals. Outputs are unchanged.
 - **Full-run replay folder**—The full saved run now lives in `output/full_run_saved/`, apart from other local runs, which the check would otherwise read as part of it. See [docs/full-run-replay.md](docs/full-run-replay.md).
 - **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.
 - **Generation workflow guide**—The [generation README](src/vera_mh/generate/README.md) describes the job-loop call chain, per-model output files, and how to continue an interrupted run.

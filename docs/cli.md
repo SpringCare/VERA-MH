@@ -227,6 +227,8 @@ directories for all three. For a multi-model evaluation, `scores.json` includes
 in `missing_user_models`. Use `vera pool` to combine separate evaluations. See
 [pipeline input resolution](pipeline.md).
 
+Conversations that fail to generate don't stop the pipeline: it judges and scores the ones that exist. A user model with no conversations is skipped with a warning and listed in `missing_user_models`. To fill the gaps, rerun generation with `--into <run>`, then judge and score again.
+
 ## Continuing an interrupted run: `--into`
 
 Generation and judging both spend real LLM calls, so a run that dies partway shouldn't start over. `--into <run folder>` points a new invocation at an existing run folder and skips whatever is already written there:
