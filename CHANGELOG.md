@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation and development workflow
 
+- **Artifact names in one place**—The `scores/` folder, `results.csv`, `events.jsonl`, and the risk chart are referenced through the `vera_mh.utils.naming` constants (new: `SCORES_DIR`) instead of string literals. Outputs are unchanged.
 - **Full-run replay folder**—The full saved run now lives in `output/full_run_saved/`, apart from other local runs, which the check would otherwise read as part of it. See [docs/full-run-replay.md](docs/full-run-replay.md).
 - **Developer guide**—The [new developer guide](docs/developer-guide.md) traces a run through the code and links to the existing setup, architecture, and test documentation.
 - **Generation workflow guide**—The [generation README](src/vera_mh/generate/README.md) describes the job-loop call chain, per-model output files, and how to continue an interrupted run.

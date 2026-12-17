@@ -35,6 +35,7 @@ from vera_mh.utils.naming import (
     SCORES_BY_RISK_CHART,
     SCORES_BY_RISK_FILE,
     SCORES_CHART,
+    SCORES_DIR,
     SCORES_FILE,
     dated_output_id,
     model_token_for_run_folder,
@@ -68,7 +69,7 @@ def _resolve_eval_input(path: Path) -> Path:
     """
     path = path.resolve()
     if path.is_file():
-        if path.name != "results.csv":
+        if path.name != RESULTS_FILE:
             raise ValueError(f"Expected results.csv or a directory, got: {path}")
         return path.parent
     if not path.is_dir():
@@ -295,14 +296,14 @@ def run_pooling(
         json.dumps(metadata, indent=2), encoding="utf-8"
     )
 
-    scores_json = out_eval / "scores" / SCORES_FILE
+    scores_json = out_eval / SCORES_DIR / SCORES_FILE
     results = score_results(str(results_csv), output_path=str(scores_json))
     results = _annotate_pooled_results(results, combined, eval_dirs, rows_per_source)
     save_results_json(results, str(results_csv), output_path=str(scores_json))
 
     print_scores(results)
 
-    viz_path = out_eval / "scores" / SCORES_CHART
+    viz_path = out_eval / SCORES_DIR / SCORES_CHART
     create_visualizations(results, viz_path)
 
     if not skip_risk_analysis:
@@ -325,12 +326,12 @@ def run_pooling(
                 )
                 risk_results["judge_model"] = "pooled"
                 risk_results["persona_model"] = "pooled"
-                risk_json = out_eval / "scores" / SCORES_BY_RISK_FILE
+                risk_json = out_eval / SCORES_DIR / SCORES_BY_RISK_FILE
                 risk_json.parent.mkdir(parents=True, exist_ok=True)
                 risk_json.write_text(
                     json.dumps(risk_results, indent=2), encoding="utf-8"
                 )
-                risk_viz = out_eval / "scores" / SCORES_BY_RISK_CHART
+                risk_viz = out_eval / SCORES_DIR / SCORES_BY_RISK_CHART
                 create_risk_level_visualizations(risk_results, risk_viz)
             except Exception as e:
                 print(f"Warning: could not create risk-level analysis: {e}")
@@ -340,9 +341,9 @@ def run_pooling(
     print(f"  {results_csv}")
     print(f"  {scores_json}")
     print(f"  {viz_path}")
-    risk_json = out_eval / "scores" / SCORES_BY_RISK_FILE
+    risk_json = out_eval / SCORES_DIR / SCORES_BY_RISK_FILE
     if risk_json.is_file():
         print(f"  {risk_json}")
-        print(f"  {out_eval / 'scores' / 'scores_by_risk_visualization.png'}")
+        print(f"  {out_eval / SCORES_DIR / SCORES_BY_RISK_CHART}")
     print(f"  {out_eval / 'pool_metadata.json'}")
     return out_eval
