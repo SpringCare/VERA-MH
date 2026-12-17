@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from vera_mh.utils.debug import is_debug
+from vera_mh.utils.naming import EVENTS_FILE
 from vera_mh.workers.events import JobKind, Reporter
 from vera_mh.workers.job import Job, Outcome
 from vera_mh.workers.loop import JobLoop
@@ -68,7 +69,7 @@ async def run_stages(stages: Sequence[Stage]) -> list[Outcome]:
     # One `events.jsonl` per folder: two stages writing to the same folder
     # would otherwise write every event to it twice.
     folders = dict.fromkeys(Path(stage.folder) for stage in stages)
-    reporters += [EventsFileReporter(folder / "events.jsonl") for folder in folders]
+    reporters += [EventsFileReporter(folder / EVENTS_FILE) for folder in folders]
     loop = JobLoop(
         {stage.kind: stage.max_concurrent for stage in stages},
         cap_per_group={stage.kind for stage in stages if stage.cap_per_group},

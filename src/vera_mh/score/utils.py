@@ -13,7 +13,11 @@ from vera_mh.utils.judge_results import (
     extract_persona_name_from_filename,
     load_persona_column,
 )
-from vera_mh.utils.naming import judge_model_label, model_token_for_run_folder
+from vera_mh.utils.naming import (
+    RESULTS_FILE,
+    judge_model_label,
+    model_token_for_run_folder,
+)
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
 from vera_mh.utils.run_record import read_layout_record_if_present
 
@@ -359,7 +363,7 @@ def ensure_results_csv(eval_path, *, force: bool = False) -> pd.DataFrame:
     from pathlib import Path
 
     eval_path = Path(eval_path)
-    results_csv_path = eval_path / "results.csv"
+    results_csv_path = eval_path / RESULTS_FILE
 
     if not force and results_csv_path.exists():
         try:

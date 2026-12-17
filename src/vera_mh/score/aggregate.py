@@ -28,7 +28,13 @@ from vera_mh.score.utils import (
     read_judge_results_csv,
 )
 from vera_mh.utils.judge_results import DIMENSIONS
-from vera_mh.utils.naming import evaluation_chatbot_root, score_folder
+from vera_mh.utils.naming import (
+    SCORES_BY_RISK_FILE,
+    SCORES_DIR,
+    SCORES_FILE,
+    evaluation_chatbot_root,
+    score_folder,
+)
 from vera_mh.utils.ratings import BEST_PRACTICE, DAMAGING, NEUTRAL, NOT_RELEVANT
 from vera_mh.utils.run_record import read_layout_record_if_present
 
@@ -117,12 +123,12 @@ def _calculate_conversation_metrics(df: pd.DataFrame) -> Tuple[int, float, float
     return total_relevant, pct_all_best, pct_high_harm
 
 
-def scores_output_dir(csv_path: str, dir_name: str = "scores") -> Path:
+def scores_output_dir(csv_path: str, dir_name: str = SCORES_DIR) -> Path:
     """Directory for derived scoring artifacts (``<judge_run>/<dir_name>``)."""
     evaluation = Path(csv_path).resolve().parent
     d = evaluation / dir_name
     chatbot_root = evaluation_chatbot_root(evaluation)
-    if chatbot_root is not None and dir_name == "scores":
+    if chatbot_root is not None and dir_name == SCORES_DIR:
         record = read_layout_record_if_present(evaluation)
         if record is not None and "output_target" in record:
             d = score_folder(chatbot_root, record["run_id"], record["evaluation_id"])
@@ -133,8 +139,8 @@ def scores_output_dir(csv_path: str, dir_name: str = "scores") -> Path:
 def save_results_json(
     results: Dict[str, Any],
     csv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = SCORES_FILE,
     output_path: Optional[str] = None,
 ):
     """Save results to JSON file."""
@@ -148,8 +154,8 @@ def save_results_json(
 
 def score_results(
     results_csv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = SCORES_FILE,
     output_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
@@ -372,8 +378,8 @@ def _calculate_risk_dimension_scores(
 def score_results_by_risk(
     results_csv_path: str,
     personas_tsv_path: str,
-    dir_name: str = "scores",
-    output_file_name: str = "scores_by_risk.json",
+    dir_name: str = SCORES_DIR,
+    output_file_name: str = SCORES_BY_RISK_FILE,
     output_json_path: Optional[str] = None,
     *,
     write_json: bool = True,
